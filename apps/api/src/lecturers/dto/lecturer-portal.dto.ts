@@ -1,0 +1,87 @@
+import {
+  ArrayNotEmpty,
+  IsArray,
+  IsDateString,
+  IsIn,
+  IsInt,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+  ValidateNested,
+} from 'class-validator';
+import { Type } from 'class-transformer';
+
+export const ATTENDANCE_STATUSES = ['PRESENT', 'LATE', 'ABSENT', 'EXCUSED'] as const;
+export type AttendanceStatusValue = (typeof ATTENDANCE_STATUSES)[number];
+
+export class AttendanceEntryDto {
+  @IsString()
+  @IsNotEmpty()
+  studentProfileId!: string;
+
+  @IsIn(ATTENDANCE_STATUSES)
+  status!: AttendanceStatusValue;
+}
+
+export class SaveAttendanceDto {
+  @IsDateString()
+  date!: string;
+
+  /** Records only for students with a non-default status; everyone else is PRESENT. */
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => AttendanceEntryDto)
+  records?: AttendanceEntryDto[];
+}
+
+export class GradeSubmissionPortalDto {
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  grade?: number;
+
+  @IsOptional()
+  @IsString()
+  feedback?: string;
+}
+
+export class MarkEntryDto {
+  @IsString()
+  @IsNotEmpty()
+  studentProfileId!: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  score?: number;
+
+  @IsOptional()
+  @IsString()
+  remarks?: string;
+}
+
+export class SaveMarksPortalDto {
+  @IsArray()
+  @ArrayNotEmpty()
+  @ValidateNested({ each: true })
+  @Type(() => MarkEntryDto)
+  marks!: MarkEntryDto[];
+}
+
+export class SendMessageDto {
+  @IsString()
+  @IsNotEmpty()
+  studentProfileId!: string;
+
+  @IsOptional()
+  @IsString()
+  subject?: string;
+
+  @IsString()
+  @IsNotEmpty()
+  body!: string;
+}

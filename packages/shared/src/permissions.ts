@@ -1,0 +1,132 @@
+import { RoleKey } from './roles';
+
+/** Shared set of permission keys used across the platform. */
+export const Permission = {
+  // System / Super admin
+  MANAGE_CAMPUSES: 'system.campuses.manage',
+  MANAGE_USERS: 'system.users.manage',
+  MANAGE_ROLES: 'system.roles.manage',
+  MANAGE_PERMISSIONS: 'system.permissions.manage',
+  VIEW_AUDIT_LOGS: 'system.audit.view',
+  VIEW_ANALYTICS: 'system.analytics.view',
+  MANAGE_SYSTEM_SETTINGS: 'system.settings.manage',
+
+  // Academic
+  MANAGE_ACADEMIC: 'academic.manage',
+  MANAGE_ADMISSIONS: 'academic.admissions.manage',
+  VIEW_STUDENT_RECORDS: 'student.records.view',
+  MANAGE_STUDENT_RECORDS: 'student.records.manage',
+
+  // Finance
+  MANAGE_FINANCE: 'finance.manage',
+  MANAGE_PAYROLL: 'finance.payroll.manage',
+
+  // HR
+  MANAGE_HR: 'hr.manage',
+
+  // Operations
+  MANAGE_TIMETABLE: 'timetable.manage',
+  MANAGE_ATTENDANCE: 'attendance.manage',
+  VIEW_ATTENDANCE: 'attendance.view',
+  MANAGE_EXAMS: 'exams.manage',
+  MANAGE_ASSIGNMENTS: 'assignments.manage',
+  MANAGE_RESULTS: 'results.manage',
+  VIEW_RESULTS: 'results.view',
+
+  // Reporting
+  VIEW_REPORTS: 'reports.view',
+  VIEW_ACADEMIC_REPORTS: 'reports.academic.view',
+  VIEW_FINANCE_REPORTS: 'reports.finance.view',
+  VIEW_HR_REPORTS: 'reports.hr.view',
+
+  // Self service
+  VIEW_OWN_RECORDS: 'self.view',
+} as const;
+
+export type PermissionKey = (typeof Permission)[keyof typeof Permission];
+
+/** Role -> permission matrix. Central permission matrix for RBAC. */
+export const ROLE_PERMISSIONS: Record<RoleKey, readonly PermissionKey[]> = {
+  [RoleKey.SUPER_ADMIN]: Object.values(Permission),
+
+  [RoleKey.INSTITUTION_ADMIN]: [
+    Permission.MANAGE_CAMPUSES,
+    Permission.MANAGE_USERS,
+    Permission.MANAGE_ROLES,
+    Permission.VIEW_ANALYTICS,
+    Permission.MANAGE_ACADEMIC,
+    Permission.VIEW_STUDENT_RECORDS,
+    Permission.MANAGE_STUDENT_RECORDS,
+    Permission.MANAGE_TIMETABLE,
+    Permission.MANAGE_EXAMS,
+    Permission.MANAGE_RESULTS,
+    Permission.VIEW_RESULTS,
+    Permission.MANAGE_ASSIGNMENTS,
+    Permission.MANAGE_FINANCE,
+    Permission.MANAGE_HR,
+    Permission.MANAGE_PAYROLL,
+    Permission.VIEW_AUDIT_LOGS,
+    Permission.VIEW_REPORTS,
+    Permission.VIEW_ACADEMIC_REPORTS,
+    Permission.VIEW_FINANCE_REPORTS,
+    Permission.VIEW_HR_REPORTS,
+  ],
+
+  [RoleKey.REGISTRAR]: [
+    Permission.VIEW_STUDENT_RECORDS,
+    Permission.MANAGE_ADMISSIONS,
+    Permission.MANAGE_STUDENT_RECORDS,
+    Permission.MANAGE_ACADEMIC,
+    Permission.MANAGE_TIMETABLE,
+    Permission.MANAGE_EXAMS,
+    Permission.MANAGE_RESULTS,
+    Permission.VIEW_RESULTS,
+    Permission.MANAGE_ASSIGNMENTS,
+    Permission.VIEW_REPORTS,
+    Permission.VIEW_ACADEMIC_REPORTS,
+  ],
+
+  [RoleKey.FINANCE_OFFICER]: [
+    Permission.MANAGE_FINANCE,
+    Permission.MANAGE_PAYROLL,
+    Permission.VIEW_REPORTS,
+    Permission.VIEW_FINANCE_REPORTS,
+  ],
+
+  [RoleKey.HR_OFFICER]: [
+    Permission.MANAGE_HR,
+    Permission.MANAGE_PAYROLL,
+    Permission.VIEW_REPORTS,
+    Permission.VIEW_HR_REPORTS,
+  ],
+
+  [RoleKey.LECTURER]: [
+    Permission.VIEW_ATTENDANCE,
+    Permission.MANAGE_ATTENDANCE,
+    Permission.VIEW_STUDENT_RECORDS,
+    Permission.MANAGE_ASSIGNMENTS,
+    Permission.MANAGE_EXAMS,
+    Permission.MANAGE_RESULTS,
+  ],
+
+  [RoleKey.STUDENT]: [
+    Permission.VIEW_OWN_RECORDS,
+    Permission.VIEW_STUDENT_RECORDS,
+    Permission.VIEW_ATTENDANCE,
+    Permission.VIEW_RESULTS,
+  ],
+
+  [RoleKey.FACULTY_DEAN]: [
+    Permission.VIEW_STUDENT_RECORDS,
+    Permission.MANAGE_ACADEMIC,
+    Permission.MANAGE_TIMETABLE,
+    Permission.MANAGE_ATTENDANCE,
+    Permission.VIEW_ATTENDANCE,
+    Permission.MANAGE_EXAMS,
+    Permission.MANAGE_RESULTS,
+    Permission.VIEW_RESULTS,
+    Permission.MANAGE_ASSIGNMENTS,
+    Permission.VIEW_REPORTS,
+    Permission.VIEW_ACADEMIC_REPORTS,
+  ],
+};
