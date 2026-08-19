@@ -67,6 +67,46 @@ export class StudentStandingService {
     return this.standingFromCredits(credits, profile?.academicProgram?.creditRequirement);
   }
 
+  async currentSemester(studentProfileId: string) {
+    const map = await this.currentSemesterMap([studentProfileId]);
+    return map.get(studentProfileId) ?? null;
+  }
+
+  async currentSemesterMap(studentProfileIds: string[]) {
+    type CurrentSemester = {
+      id: string;
+      name: string;
+      code: string;
+      academicYear: { id: string; name: string };
+    };
+    const map = new Map<string, CurrentSemester | null>();
+    if (studentProfileIds.length === 0) return map;
+
+    const enrollments = await this.prisma.semesterEnrollment.findMany({
+      where: { studentProfileId: { in: studentProfileIds }, status: 'ENROLLED' },
+      include: { semester: { include: { academicYear: true } } },
+      orderBy: [{ semester: { startDate: 'desc' } }, { enrolledAt: 'desc' }],
+    });
+
+    for (const id of studentProfileIds) {
+      const match =
+        enrollments.find((e) => e.studentProfileId === id && e.semester.isActive) ??
+        enrollments.find((e) => e.studentProfileId === id);
+      map.set(
+        id,
+        match
+          ? {
+              id: match.semester.id,
+              name: match.semester.name,
+              code: match.semester.code,
+              academicYear: { id: match.semester.academicYear.id, name: match.semester.academicYear.name },
+            }
+          : null,
+      );
+    }
+    return map;
+  }
+
   async standingMap(studentProfileIds: string[]): Promise<Map<string, StandingInfo>> {
     if (studentProfileIds.length === 0) return new Map();
 

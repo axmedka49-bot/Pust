@@ -21,6 +21,7 @@ export interface StudentListRow {
   currentGpa: number | null;
   enrollmentDate: string | null;
   campus: { id: string; name: string } | null;
+  currentSemester: { id: string; name: string; code: string; academicYear: { id: string; name: string } } | null;
   user: { id: string; email: string; firstName: string; lastName: string };
 }
 
@@ -102,6 +103,7 @@ export interface StudentDetail {
   address: string | null;
   campusId: string | null;
   campus: { id: string; name: string } | null;
+  currentSemester: { id: string; name: string; code: string; academicYear: { id: string; name: string } } | null;
   user: { id: string; email: string; firstName: string; lastName: string; avatarUrl: string | null };
   guardians: Guardian[];
   documents: StudentDocument[];

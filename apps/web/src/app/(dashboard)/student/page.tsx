@@ -119,6 +119,11 @@ export default function StudentHomePage() {
             <Summary icon={<ShieldCheck />} label="Department" value={me?.department} />
             <Summary icon={<Building2 />} label="Campus" value={me?.campus?.name} />
             <Summary icon={<Layers />} label="Year" value={me?.yearOfStudy?.toString()} />
+            <Summary
+              icon={<CalendarDays />}
+              label="Current Semester"
+              value={me?.currentSemester ? `${me.currentSemester.name} · ${me.currentSemester.academicYear.name}` : undefined}
+            />
             <Summary icon={<Gauge />} label="GPA" value={me?.currentGpa != null ? me.currentGpa.toFixed(2) : undefined} />
             <Summary icon={<MapPin />} label="Student ID" value={me?.studentId} />
           </div>

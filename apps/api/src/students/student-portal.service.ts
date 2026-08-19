@@ -422,48 +422,6 @@ export class StudentPortalService {
     };
   }
 
-  async payInvoice(userId: string, invoiceId: string, body: { amount: number; method?: string; ref?: string }) {
-    const profile = await this.profileFor(userId);
-    const invoice = await this.prisma.invoice.findUnique({ where: { id: invoiceId } });
-    if (!invoice) throw new NotFoundException('Invoice not found');
-    if (invoice.studentProfileId !== profile.id) throw new BadRequestException('Invoice does not belong to this student');
-    if (invoice.status === 'CANCELLED') throw new BadRequestException('Cannot pay a cancelled invoice');
-    if (invoice.status === 'PAID') throw new BadRequestException('Invoice is already fully paid');
-
-    const outstanding = invoice.amount - invoice.paidAmount;
-    if (body.amount <= 0) throw new BadRequestException('Payment amount must be positive');
-    if (body.amount > outstanding + 0.001) throw new BadRequestException(`Payment exceeds outstanding balance of ${outstanding.toFixed(2)}`);
-
-    const paidAmount = invoice.paidAmount + body.amount;
-    const status = paidAmount >= invoice.amount ? 'PAID' : paidAmount > 0 ? 'PARTIALLY_PAID' : 'PENDING';
-
-    await this.prisma.$transaction([
-      this.prisma.payment.create({
-        data: {
-          invoiceId,
-          amount: body.amount,
-          method: (body.method as any) ?? 'MOBILE_MONEY',
-          ref: body.ref,
-        },
-      }),
-      this.prisma.invoice.update({
-        where: { id: invoiceId },
-        data: { paidAmount, status: status as any },
-      }),
-    ]);
-
-    // Sync tuition if linked
-    const tuition = await this.prisma.tuition.findUnique({ where: { invoiceId } });
-    if (tuition) {
-      await this.prisma.tuition.update({
-        where: { id: tuition.id },
-        data: { paidAmount, status: status as any },
-      });
-    }
-
-    return this.fees(userId);
-  }
-
   async paymentReceipt(userId: string, paymentId: string): Promise<Buffer> {
     const profile = await this.profileFor(userId);
     const payment = await this.prisma.payment.findUnique({

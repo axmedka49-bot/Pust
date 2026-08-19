@@ -36,12 +36,17 @@ function downloadAssignmentFile(url: string, fileName: string) {
     });
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export default function StudentAssignmentTakePage() {
   const params = useParams<{ id: string }>();
+  const validId = typeof params.id === 'string' && UUID_RE.test(params.id);
   const qc = useQueryClient();
   const { data, isLoading, isError, error } = useQuery({
     queryKey: ['my-assignment', params.id],
     queryFn: () => getAssignmentDetail(params.id),
+    enabled: validId,
+    retry: false,
   });
 
   const [textAnswers, setTextAnswers] = useState<Record<string, string>>({});
@@ -71,6 +76,13 @@ export default function StudentAssignmentTakePage() {
     onError: (e) => toast.error((e as Error).message),
   });
 
+  if (!validId) {
+    return (
+      <p className="text-sm text-destructive">
+        This assignment link is invalid. Please go back to the assignments list and try again.
+      </p>
+    );
+  }
   if (isLoading) return <Skeleton className="h-64 w-full" />;
   if (isError) return <p className="text-sm text-destructive">Failed to load assignment. {(error as Error).message}</p>;
   if (!data) return null;

@@ -178,12 +178,6 @@ export const submitAssignment = (
 export const markNotificationRead = (id: string) =>
   api<NotificationItem>(`/api/v1/students/me/notifications/${id}/read`, { method: 'PATCH' });
 
-export const payInvoice = (invoiceId: string, data: { amount: number; method?: string; ref?: string }) =>
-  api<{ studentId: string; totalBilled: number; totalPaid: number; totalDue: number; invoices: Invoice[] }>(
-    `/api/v1/students/me/fees/${invoiceId}/pay`,
-    { method: 'POST', body: data },
-  );
-
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 const ACCESS_KEY = 'erp_access';
 

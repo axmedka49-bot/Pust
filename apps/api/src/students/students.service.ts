@@ -97,10 +97,14 @@ export class StudentsService {
       }),
     ]);
 
-    const standingMap = await this.standing.standingMap(data.map((s) => s.id));
+    const ids = data.map((s) => s.id);
+    const [standingMap, semesterMap] = await Promise.all([
+      this.standing.standingMap(ids),
+      this.standing.currentSemesterMap(ids),
+    ]);
 
     return {
-      data: data.map((s) => this.toListSummary(s, standingMap.get(s.id))),
+      data: data.map((s) => this.toListSummary(s, standingMap.get(s.id), semesterMap.get(s.id) ?? null)),
       meta: { page, limit, total, totalPages: Math.ceil(total / limit) },
     };
   }
@@ -129,12 +133,16 @@ export class StudentsService {
       },
     });
     if (!profile) throw new NotFoundException('Student profile not found');
-    const standing = await this.standing.standing(profile.id);
+    const [standing, currentSemester] = await Promise.all([
+      this.standing.standing(profile.id),
+      this.standing.currentSemester(profile.id),
+    ]);
     return {
       ...profile,
       yearOfStudy: standing.year,
       creditsEarned: standing.creditsEarned,
       standing,
+      currentSemester,
     };
   }
 
@@ -410,6 +418,7 @@ export class StudentsService {
       user: { id: string; email: string; firstName: string; lastName: string };
     },
     standing?: StandingInfo,
+    currentSemester: { id: string; name: string; code: string; academicYear: { id: string; name: string } } | null = null,
   ) {
     return {
       id: s.id,
@@ -423,6 +432,7 @@ export class StudentsService {
       currentGpa: s.currentGpa,
       creditsEarned: standing?.creditsEarned ?? null,
       standing: standing ?? null,
+      currentSemester,
       enrollmentDate: s.enrollmentDate,
       campus: s.campus,
       user: {

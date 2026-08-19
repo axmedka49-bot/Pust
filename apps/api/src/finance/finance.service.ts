@@ -591,6 +591,21 @@ export class FinanceService {
 
       if (applicable.length === 0) { skipped++; continue; }
 
+      // FIXED-value discounts (e.g. a flat $200 off) and scholarship awards must only
+      // be redeemed once per student per billing run, not re-applied in full against
+      // every single fee line (that previously let a couple of flat discounts/awards
+      // wipe out small fees entirely).
+      const fixedDiscountRemaining = new Map<string, number>();
+      for (const d of discounts) {
+        if (d.type === 'FIXED') fixedDiscountRemaining.set(d.id, d.value);
+      }
+      const scholarshipRemaining = new Map<string, number>();
+      for (const award of student.awards ?? []) {
+        if (award.scholarship.status === 'ACTIVE') {
+          scholarshipRemaining.set(award.id, award.amount);
+        }
+      }
+
       for (const fs of applicable) {
         const amount = fs.amount;
 
@@ -602,8 +617,14 @@ export class FinanceService {
           if (d.applyTo === 'FACULTY' && studentFacultyId && d.facultyId === studentFacultyId) applies = true;
           if (d.applyTo === 'DEPARTMENT' && student.academicProgram?.departmentId && d.departmentId === student.academicProgram.departmentId) applies = true;
           if (d.applyTo === 'CAMPUS' && d.campusId === student.campusId) applies = true;
-          if (applies) {
-            discountAmount += d.type === 'PERCENTAGE' ? (amount * d.value) / 100 : d.value;
+          if (!applies) continue;
+          if (d.type === 'PERCENTAGE') {
+            discountAmount += (amount * d.value) / 100;
+          } else {
+            const remaining = fixedDiscountRemaining.get(d.id) ?? 0;
+            const usable = Math.max(0, Math.min(remaining, amount - discountAmount));
+            discountAmount += usable;
+            fixedDiscountRemaining.set(d.id, remaining - usable);
           }
         }
         discountAmount = Math.min(discountAmount, amount);
@@ -611,9 +632,11 @@ export class FinanceService {
         // Apply scholarships
         let scholarshipAmount = 0;
         for (const award of student.awards ?? []) {
-          if (award.scholarship.status === 'ACTIVE') {
-            scholarshipAmount += award.amount;
-          }
+          if (award.scholarship.status !== 'ACTIVE') continue;
+          const remaining = scholarshipRemaining.get(award.id) ?? 0;
+          const usable = Math.max(0, Math.min(remaining, amount - discountAmount - scholarshipAmount));
+          scholarshipAmount += usable;
+          scholarshipRemaining.set(award.id, remaining - usable);
         }
         scholarshipAmount = Math.min(scholarshipAmount, amount - discountAmount);
 

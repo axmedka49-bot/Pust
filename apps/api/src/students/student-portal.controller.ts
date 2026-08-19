@@ -111,17 +111,6 @@ export class StudentPortalController {
     return this.portal.fees(userId);
   }
 
-  @Post('fees/:invoiceId/pay')
-  @Permissions(Permission.VIEW_STUDENT_RECORDS)
-  @ApiOperation({ summary: 'Submit a payment against an invoice' })
-  payInvoice(
-    @Param('invoiceId', ParseUUIDPipe) invoiceId: string,
-    @CurrentUser('id') userId: string,
-    @Body() body: { amount: number; method?: string; ref?: string },
-  ) {
-    return this.portal.payInvoice(userId, invoiceId, body);
-  }
-
   @Get('payments/:paymentId/receipt')
   @Permissions(Permission.VIEW_STUDENT_RECORDS)
   @ApiOperation({ summary: 'Download PDF receipt for a payment' })
