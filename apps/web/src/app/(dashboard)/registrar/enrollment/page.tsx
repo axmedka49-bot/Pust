@@ -5,7 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ClipboardCheck, Search, UserPlus, XCircle } from 'lucide-react';
 import { listEnrollments, enrollStudent, dropEnrollment, type EnrollmentRow } from '@/lib/registrar-api';
-import { assetList, listEntity } from '@/lib/academics';
+import { assetList, listAll } from '@/lib/academics';
 import { listStudents } from '@/lib/students-api';
 import { PageHeading } from '@/components/page-heading';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -81,15 +81,15 @@ function EnrollmentInner() {
   const faculties = useQuery({ queryKey: ['academics-refs-faculties'], queryFn: () => assetList('faculties') });
   const departments = useQuery({
     queryKey: ['enroll-departments'],
-    queryFn: () => listEntity<DepartmentRow>('departments', 1, 500).then((r) => r.data),
+    queryFn: () => listAll<DepartmentRow>('departments'),
   });
   const programs = useQuery({
     queryKey: ['enroll-programs'],
-    queryFn: () => listEntity<ProgramRow>('programs', 1, 500).then((r) => r.data),
+    queryFn: () => listAll<ProgramRow>('programs'),
   });
   const courses = useQuery({
     queryKey: ['enroll-courses'],
-    queryFn: () => listEntity<CourseRow>('courses', 1, 1000).then((r) => r.data),
+    queryFn: () => listAll<CourseRow>('courses'),
   });
   const semesters = useQuery({ queryKey: ['academics-refs-semesters'], queryFn: () => assetList('semesters') });
 

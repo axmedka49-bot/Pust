@@ -457,18 +457,18 @@ async function seedAcademicManagement(marie: UserWithId, alice: UserWithId, bob:
   const faculty = await prisma.faculty.upsert({
     where: { code: 'FST' },
     update: {},
-    create: { code: 'FST', name: 'Faculty of Science & Technology', dean: 'Dr. Ada Lovelace' },
+    create: { code: 'FST', name: 'Faculty of Science & Technology' },
   });
 
   const itDept = await prisma.department.upsert({
     where: { code: 'IT' },
     update: {},
-    create: { code: 'IT', name: 'Department of Information Technology', facultyId: faculty.id, head: 'Dr. Grace Hopper' },
+    create: { code: 'IT', name: 'Department of Information Technology', facultyId: faculty.id },
   });
   const mathDept = await prisma.department.upsert({
     where: { code: 'MATH' },
     update: {},
-    create: { code: 'MATH', name: 'Department of Mathematics', facultyId: faculty.id, head: 'Dr. Carl Gauss' },
+    create: { code: 'MATH', name: 'Department of Mathematics', facultyId: faculty.id },
   });
 
   const csProgram = await prisma.program.upsert({
@@ -520,7 +520,7 @@ async function seedAcademicManagement(marie: UserWithId, alice: UserWithId, bob:
   const ay = await prisma.academicYear.upsert({
     where: { name: '2025/2026' },
     update: {},
-    create: { name: '2025/2026', startDate: new Date('2025-09-01'), endDate: new Date('2026-08-31'), isCurrent: true },
+    create: { name: '2025/2026', startDate: new Date('2025-09-01'), endDate: new Date('2026-08-31'), isCurrent: true, status: 'ACTIVE' },
   });
   await prisma.semester.upsert({
     where: { code: 'SPRING-2026' },
@@ -529,6 +529,7 @@ async function seedAcademicManagement(marie: UserWithId, alice: UserWithId, bob:
       name: 'Spring 2026',
       code: 'SPRING-2026',
       academicYearId: ay.id,
+      number: 2,
       startDate: new Date('2026-01-15'),
       endDate: new Date('2026-06-30'),
       registrationDeadline: new Date('2026-02-15'),

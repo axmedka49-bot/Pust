@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { Search, GraduationCap, ChevronLeft, ChevronRight } from 'lucide-react';
 import { listStudents, StudentListRow, StudentStatus } from '@/lib/students-api';
-import { assetList, listEntity } from '@/lib/academics';
+import { assetList, listAll } from '@/lib/academics';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -81,15 +81,15 @@ function StudentsPageInner() {
   const faculties = useQuery({ queryKey: ['students-refs-faculties'], queryFn: () => assetList('faculties') });
   const departments = useQuery({
     queryKey: ['students-refs-departments'],
-    queryFn: () => listEntity<DepartmentRow>('departments', 1, 500).then((r) => r.data),
+    queryFn: () => listAll<DepartmentRow>('departments'),
   });
   const programs = useQuery({
     queryKey: ['students-refs-programs'],
-    queryFn: () => listEntity<ProgramRow>('programs', 1, 500).then((r) => r.data),
+    queryFn: () => listAll<ProgramRow>('programs'),
   });
   const courses = useQuery({
     queryKey: ['students-refs-courses'],
-    queryFn: () => listEntity<CourseRow>('courses', 1, 1000).then((r) => r.data),
+    queryFn: () => listAll<CourseRow>('courses'),
   });
 
   const filteredDepartments = (departments.data ?? []).filter((d) => !facultyId || d.facultyId === facultyId);

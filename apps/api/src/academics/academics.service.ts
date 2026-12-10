@@ -1,264 +1,181 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { FieldSpec, RESOURCES, ResourceDef, Row } from './resources';
 
-type Model =
-  | 'faculty'
-  | 'department'
-  | 'program'
-  | 'courseCategory'
-  | 'course'
-  | 'academicYear'
-  | 'semester'
-  | 'programCourse'
-  | 'courseAssignment'
-  | 'shift'
-  | 'batch';
+export type ListQuery = Record<string, string | undefined>;
 
-interface EntityDef {
-  model: Model;
-  fields: string[];
-  include: Record<string, unknown>;
-  /** Fields that must be coerced to numbers. */
-  intFields?: string[];
-  /** Fields that must be coerced to booleans. */
-  boolFields?: string[];
-  /** Enum fields -> allowed values (stored uppercase). */
-  enumFields?: Record<string, string[]>;
+interface Delegate {
+  findMany(args: Row): Promise<Row[]>;
+  findUnique(args: Row): Promise<Row | null>;
+  count(args: Row): Promise<number>;
+  create(args: Row): Promise<Row>;
+  update(args: Row): Promise<Row>;
+  delete(args: Row): Promise<Row>;
 }
-
-const DEFS: Record<string, EntityDef> = {
-  shifts: {
-    model: 'shift',
-    fields: ['code', 'name', 'startTime', 'endTime', 'active'],
-    include: {},
-    boolFields: ['active'],
-  },
-  batches: {
-    model: 'batch',
-    fields: ['code', 'name', 'programId', 'intakeYear', 'active'],
-    include: { program: true },
-    boolFields: ['active'],
-  },
-  faculties: {
-    model: 'faculty',
-    fields: ['code', 'name', 'description', 'dean', 'active'],
-    include: { departments: true },
-    boolFields: ['active'],
-  },
-  departments: {
-    model: 'department',
-    fields: ['code', 'name', 'facultyId', 'head', 'description', 'active'],
-    include: { faculty: true },
-    boolFields: ['active'],
-  },
-  programs: {
-    model: 'program',
-    fields: ['code', 'name', 'departmentId', 'level', 'durationYears', 'creditRequirement', 'active'],
-    include: { department: true },
-    intFields: ['durationYears', 'creditRequirement'],
-    boolFields: ['active'],
-    enumFields: {
-      level: ['CERTIFICATE', 'DIPLOMA', 'BACHELORS', 'MASTERS', 'DOCTORATE'],
-    },
-  },
-  categories: {
-    model: 'courseCategory',
-    fields: ['code', 'name', 'description', 'active'],
-    include: {},
-    boolFields: ['active'],
-  },
-  courses: {
-    model: 'course',
-    fields: [
-      'code', 'title', 'credits', 'active',
-      'courseCategoryId', 'facultyId', 'departmentId',
-    ],
-    include: { faculty: true, departmentInfo: true, courseCategory: true },
-    intFields: ['credits'],
-    boolFields: ['active'],
-  },
-  'academic-years': {
-    model: 'academicYear',
-    fields: ['name', 'startDate', 'endDate', 'isCurrent'],
-    include: { semesters: true },
-    boolFields: ['isCurrent'],
-  },
-  semesters: {
-    model: 'semester',
-    fields: ['name', 'code', 'academicYearId', 'startDate', 'endDate', 'registrationDeadline', 'status', 'isActive'],
-    include: { academicYear: true },
-    boolFields: ['isActive'],
-    enumFields: { status: ['UPCOMING', 'ACTIVE', 'COMPLETED', 'ARCHIVED'] },
-  },
-  'program-courses': {
-    model: 'programCourse',
-    fields: ['programId', 'courseId', 'year', 'required'],
-    include: { program: true, course: true },
-    intFields: ['year'],
-    boolFields: ['required'],
-  },
-  'course-assignments': {
-    model: 'courseAssignment',
-    fields: ['courseId', 'lecturerId', 'semesterId'],
-    include: {
-      course: { select: { id: true, code: true, title: true } },
-      semester: { select: { id: true, name: true, code: true } },
-      lecturer: { select: { id: true, firstName: true, lastName: true, email: true } },
-    },
-  },
-};
 
 @Injectable()
 export class AcademicsService {
-  private readonly dateFields = ['startDate', 'endDate', 'registrationDeadline'];
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
   ) {}
 
-  get definition() {
-    return DEFS;
-  }
-
-  private delegate(model: Model) {
-    return (this.prisma[model] as never) as {
-      findMany: (args: Record<string, unknown>) => Promise<unknown>;
-      count: (args?: Record<string, unknown>) => Promise<number>;
-      create: (args: { data: unknown }) => Promise<unknown>;
-      update: (args: { where: { id: string }; data: unknown }) => Promise<unknown>;
-      delete: (args: { where: { id: string } }) => Promise<unknown>;
-    };
-  }
-
-  private pick(fields: string[], body: Record<string, unknown>): Record<string, unknown> {
-    const out: Record<string, unknown> = {};
-    for (const f of fields) if (body[f] !== undefined) out[f] = body[f];
-    return out;
-  }
-
-  private dates(data: Record<string, unknown>): Record<string, unknown> {
-    const out = { ...data };
-    for (const k of this.dateFields) {
-      if (typeof out[k] === 'string') out[k] = new Date(out[k] as string);
-    }
-    return out;
-  }
-
-  /** Coerce int/boolean fields and validate enum fields before hitting Prisma. */
-  private coerce(def: EntityDef, data: Record<string, unknown>): Record<string, unknown> {
-    const out = { ...data };
-
-    for (const f of def.intFields ?? []) {
-      const v = out[f];
-      if (v === undefined || v === null || v === '') continue;
-      const n = Number(v);
-      if (Number.isNaN(n)) {
-        throw new BadRequestException(`${f} must be a number`);
-      }
-      out[f] = Math.trunc(n);
-    }
-
-    for (const f of def.boolFields ?? []) {
-      const v = out[f];
-      if (v === undefined || v === null || v === '') continue;
-      if (typeof v === 'boolean') continue;
-      out[f] = v === 'true' || v === '1' || v === 1;
-    }
-
-    for (const [f, allowed] of Object.entries(def.enumFields ?? {})) {
-      const v = out[f];
-      if (v === undefined || v === null || v === '') continue;
-      const norm = String(v).toUpperCase();
-      if (!allowed.includes(norm)) {
-        throw new BadRequestException(`${f} must be one of: ${allowed.join(', ')}`);
-      }
-      out[f] = norm;
-    }
-
-    return out;
-  }
-
-  /** Translate known Prisma errors into friendly 4xx responses. */
-  private async handlePrismaError(e: unknown, action: string): Promise<never> {
-    if (e instanceof Prisma.PrismaClientKnownRequestError) {
-      if (e.code === 'P2002') {
-        const target = Array.isArray(e.meta?.target) ? e.meta.target.join(', ') : String(e.meta?.target ?? '');
-        throw new BadRequestException(`A record with that ${target} already exists`);
-      }
-      if (e.code === 'P2003') {
-        if (action === 'delete') {
-          throw new BadRequestException('Cannot delete: this record is referenced by other records');
-        }
-        throw new BadRequestException('The linked record does not exist (check foreign key values)');
-      }
-      if (e.code === 'P2025') {
-        throw new NotFoundException('Record not found');
-      }
-    }
-    if (action === 'delete') {
-      throw new BadRequestException('Could not delete record (it may be referenced elsewhere)');
-    }
-    throw new BadRequestException(`Could not ${action} record`);
-  }
-
-  async list(path: string, page = 1, limit = 50) {
-    const def = DEFS[path];
+  private resource(path: string): { def: ResourceDef; delegate: Delegate } {
+    const def = RESOURCES[path];
     if (!def) throw new NotFoundException('Unknown resource');
-    const p = Math.max(page, 1);
-    const l = Math.min(Math.max(limit, 1), 100);
-    const delegate = this.delegate(def.model);
-    const total = await delegate.count();
-    const data = await delegate.findMany({
-      include: def.include,
-      skip: (p - 1) * l,
-      take: l,
-      orderBy: { id: 'asc' },
-    });
-    return { data, meta: { page: p, limit: l, total, totalPages: Math.ceil(total / l) } };
+    return { def, delegate: (this.prisma as unknown as Record<string, Delegate>)[def.model] };
   }
 
-  async create(path: string, body: Record<string, unknown>, actorId?: string) {
-    const def = DEFS[path];
-    if (!def) throw new NotFoundException('Unknown resource');
-    const data = this.dates(this.coerce(def, this.pick(def.fields, body)));
+  async list(path: string, query: ListQuery = {}) {
+    const { def, delegate } = this.resource(path);
+    const page = Math.max(Number(query.page) || 1, 1);
+    const limit = Math.min(Math.max(Number(query.limit) || 50, 1), 100);
+
+    const where: Row = {};
+    for (const key of def.filters ?? []) {
+      const value = query[key];
+      if (value) where[key] = value === 'true' ? true : value === 'false' ? false : value;
+    }
+    const search = query.search?.trim();
+    if (search) {
+      where.OR = def.search.map((column) =>
+        column
+          .split('.')
+          .reduceRight<unknown>((inner, key) => ({ [key]: inner }), { contains: search, mode: 'insensitive' }),
+      );
+    }
+
+    const sort = query.sort && def.sort.includes(query.sort) ? query.sort : def.sort[0];
+    const order = query.order === 'asc' || query.order === 'desc' ? query.order : def.sortDesc ? 'desc' : 'asc';
+
     try {
-      const record = await this.delegate(def.model).create({ data });
-      await this.trace(def.model, actorId, 'create');
-      return record;
-    } catch (e) {
-      await this.handlePrismaError(e, 'create');
+      const [total, data] = await Promise.all([
+        delegate.count({ where }),
+        delegate.findMany({
+          where,
+          include: def.include,
+          orderBy: [{ [sort]: order }, { id: 'asc' }],
+          skip: (page - 1) * limit,
+          take: limit,
+        }),
+      ]);
+      return { data, meta: { page, limit, total, totalPages: Math.ceil(total / limit) } };
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientValidationError) {
+        throw new BadRequestException('Invalid filter value');
+      }
+      throw error;
     }
   }
 
-  async update(path: string, id: string, body: Record<string, unknown>, actorId?: string) {
-    const def = DEFS[path];
-    if (!def) throw new NotFoundException('Unknown resource');
-    const data = this.dates(this.coerce(def, this.pick(def.fields, body)));
-    try {
-      const record = await this.delegate(def.model).update({ where: { id }, data });
-      await this.trace(def.model, actorId, 'update');
-      return record;
-    } catch (e) {
-      await this.handlePrismaError(e, 'update');
+  async create(path: string, body: Row, actorId?: string) {
+    const { def, delegate } = this.resource(path);
+    const data = this.parse(def, body, true);
+    await def.validate?.(data, this.prisma);
+    const record = await this.guard(def, () => delegate.create({ data }));
+    await this.trace(def, 'create', record.id, actorId);
+    return record;
+  }
+
+  async update(path: string, id: string, body: Row, actorId?: string) {
+    const { def, delegate } = this.resource(path);
+    const data = this.parse(def, body, false);
+    if (def.validate) {
+      const current = await delegate.findUnique({ where: { id } });
+      if (!current) throw new NotFoundException(`${def.label} not found`);
+      await def.validate({ ...current, ...data }, this.prisma, id);
     }
+    const record = await this.guard(def, () => delegate.update({ where: { id }, data }));
+    await this.trace(def, 'update', id, actorId);
+    return record;
   }
 
   async remove(path: string, id: string, actorId?: string) {
-    const def = DEFS[path];
-    if (!def) throw new NotFoundException('Unknown resource');
+    const { def, delegate } = this.resource(path);
+    const reason = await def.inUse?.(id, this.prisma);
+    if (reason) throw new BadRequestException(`Cannot delete this ${def.label.toLowerCase()}: ${reason}.`);
+    await this.guard(def, () => delegate.delete({ where: { id } }));
+    await this.trace(def, 'delete', id, actorId);
+    return { removed: true, id };
+  }
+
+  /** Converts raw input to column values, keeping only declared fields. */
+  private parse(def: ResourceDef, body: Row, creating: boolean): Row {
+    const data: Row = {};
+    for (const [name, spec] of Object.entries(def.fields)) {
+      const raw = body?.[name];
+      const blank = raw === null || (typeof raw === 'string' && raw.trim() === '');
+      if (raw === undefined || blank) {
+        if (spec.required && (creating || blank)) throw new BadRequestException(`${name} is required`);
+        // A blank optional value clears the column; booleans and defaulted columns are left alone.
+        if (blank && !creating && spec.type !== 'bool' && (spec.nullable || !this.hasDefault(spec))) data[name] = null;
+        continue;
+      }
+      data[name] = this.convert(name, spec, raw);
+    }
+    return data;
+  }
+
+  private hasDefault(spec: FieldSpec) {
+    return spec.type === 'int' || typeof spec.type === 'object';
+  }
+
+  private convert(name: string, spec: FieldSpec, raw: unknown) {
+    const fail = (why: string) => new BadRequestException(`${name} ${why}`);
+    if (spec.type === 'bool') {
+      if (raw === true || raw === 'true') return true;
+      if (raw === false || raw === 'false') return false;
+      throw fail('must be true or false');
+    }
+    if (spec.type === 'int') {
+      const n = Number(raw);
+      if (!Number.isInteger(n)) throw fail('must be a whole number');
+      if (spec.min !== undefined && n < spec.min) throw fail(`must be at least ${spec.min}`);
+      if (spec.max !== undefined && n > spec.max) throw fail(`must be at most ${spec.max}`);
+      return n;
+    }
+    if (typeof raw !== 'string') throw fail('must be text');
+    if (spec.type === 'date') {
+      const date = new Date(raw);
+      if (Number.isNaN(date.getTime())) throw fail('is not a valid date');
+      return date;
+    }
+    if (typeof spec.type === 'object') {
+      if (!spec.type.oneOf.includes(raw)) throw fail(`must be one of: ${spec.type.oneOf.join(', ')}`);
+      return raw;
+    }
+    if (raw.length > 4000) throw fail('is too long');
+    return raw.trim();
+  }
+
+  /** Translates database constraint errors into readable 4xx responses. */
+  private async guard<T>(def: ResourceDef, run: () => Promise<T>): Promise<T> {
     try {
-      await this.delegate(def.model).delete({ where: { id } });
-      await this.trace(def.model, actorId, 'delete');
-      return { removed: true, id };
-    } catch (e) {
-      await this.handlePrismaError(e, 'delete');
+      return await run();
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        const label = def.label.toLowerCase();
+        if (error.code === 'P2002') {
+          const target = ([] as string[]).concat((error.meta?.target as string[]) ?? []).join(' + ');
+          throw new BadRequestException(`A ${label} with the same ${target || 'value'} already exists`);
+        }
+        if (error.code === 'P2003') {
+          throw new BadRequestException('A linked record is missing, or other records still depend on this one');
+        }
+        if (error.code === 'P2025') throw new NotFoundException(`${def.label} not found`);
+      }
+      throw error;
     }
   }
 
-  private async trace(model: string, actorId?: string, op = 'create') {
-    await this.audit.record({ userId: actorId, action: `academic.${op}`, entityType: model });
+  private async trace(def: ResourceDef, op: string, id: string, actorId?: string) {
+    await this.audit.record({
+      userId: actorId,
+      action: `academic.${def.model}.${op}`,
+      entityType: def.label,
+      entityId: id,
+    });
   }
 }

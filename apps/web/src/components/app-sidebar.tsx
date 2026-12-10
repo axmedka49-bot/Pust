@@ -3,60 +3,147 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
-import { motion } from 'framer-motion';
+import { useState } from 'react';
+import { ChevronDown, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
-import { buildNavigation } from '@/config/nav';
+import { breadcrumbs, buildNavigation, type NavItem } from '@/config/nav';
 import { cn } from '@/lib/utils';
 
-export function AppSidebar() {
-  const pathname = usePathname();
+export function useNavigation() {
   const { user } = useAuth();
+  const pathname = usePathname();
+  const sections = buildNavigation({ roles: user?.roles ?? [], permissions: user?.permissions ?? [] });
+  return { sections, pathname, trail: breadcrumbs(sections, pathname) };
+}
 
-  const roles = user?.roles ?? [];
-  const isAdmin = roles.includes('SUPER_ADMIN');
-  const sections = buildNavigation({ isAdmin, roles });
+const itemCls = (active: boolean) =>
+  cn(
+    'flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors',
+    active ? 'bg-primary text-primary-foreground' : 'text-foreground/80 hover:bg-accent hover:text-accent-foreground',
+  );
+
+function Item({
+  item,
+  collapsed,
+  trail,
+  onExpand,
+  onNavigate,
+}: {
+  item: NavItem;
+  collapsed: boolean;
+  trail: { title: string }[];
+  onExpand: () => void;
+  onNavigate?: () => void;
+}) {
+  const current = trail[0]?.title === item.title;
+  const [open, setOpen] = useState<boolean | null>(null);
+  const expanded = open ?? current;
+
+  if (!item.children) {
+    return (
+      <Link href={item.href!} title={item.title} onClick={onNavigate} className={itemCls(current)}>
+        <item.icon className="h-4 w-4 shrink-0" />
+        {!collapsed && <span>{item.title}</span>}
+      </Link>
+    );
+  }
 
   return (
-    <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r bg-card/50 backdrop-blur lg:flex">
-      <div className="flex h-16 shrink-0 items-center gap-2 border-b px-6">
-        <Image src="/pust_logo.png" alt="PUST" width={140} height={40} className="h-9 w-auto object-contain" priority />
-      </div>
+    <>
+      <button
+        type="button"
+        title={item.title}
+        aria-expanded={!collapsed && expanded}
+        onClick={() => (collapsed ? (onExpand(), setOpen(true)) : setOpen(!expanded))}
+        className={cn(itemCls(collapsed && current), !collapsed && current && 'text-primary')}
+      >
+        <item.icon className="h-4 w-4 shrink-0" />
+        {!collapsed && (
+          <>
+            <span className="flex-1 text-left">{item.title}</span>
+            <ChevronDown className={cn('h-4 w-4 transition-transform', expanded && 'rotate-180')} />
+          </>
+        )}
+      </button>
+      {!collapsed && expanded && (
+        <ul className="ml-5 mt-1 space-y-0.5 border-l pl-3">
+          {item.children.map((child) => {
+            const active = current && trail[1]?.title === child.title;
+            return (
+              <li key={child.href}>
+                <Link
+                  href={child.href}
+                  onClick={onNavigate}
+                  aria-current={active ? 'page' : undefined}
+                  className={cn(
+                    'block rounded-md px-3 py-1.5 text-sm',
+                    active ? 'bg-accent font-medium text-accent-foreground' : 'text-muted-foreground hover:bg-accent',
+                  )}
+                >
+                  {child.title}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </>
+  );
+}
 
-      <nav className="flex-1 overflow-y-auto p-4">
-        <div className="flex flex-col gap-6">
-          {sections.map((section) => (
-            <div key={section.label}>
-              <p className="mb-2 px-3 text-[13px] font-semibold uppercase tracking-wider text-foreground/60">
+export function SidebarContent({
+  collapsed,
+  onToggle,
+  onNavigate,
+}: {
+  collapsed: boolean;
+  /** Absent in the mobile drawer, which cannot collapse. */
+  onToggle?: () => void;
+  onNavigate?: () => void;
+}) {
+  const { sections, trail } = useNavigation();
+
+  return (
+    <div className="flex h-full flex-col bg-card">
+      <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b px-3">
+        {!collapsed && (
+          <Image src="/pust_logo.png" alt="PUST" width={140} height={40} className="h-8 w-auto object-contain" priority />
+        )}
+        {onToggle && (
+          <button
+            type="button"
+            onClick={onToggle}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            className="rounded-md p-2 text-muted-foreground hover:bg-accent"
+          >
+            {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+          </button>
+        )}
+      </div>
+      <nav aria-label="Main" className="flex-1 space-y-4 overflow-y-auto p-2">
+        {sections.map((section) => (
+          <div key={section.label}>
+            {!collapsed && (
+              <p className="mb-1 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 {section.label}
               </p>
-              <ul className="space-y-1">
-                {section.items.map((item) => {
-                  const active = pathname === item.href;
-                  return (
-                    <li key={item.href}>
-                      <Link
-                        href={item.href}
-                        className={cn(
-                          'group flex items-center gap-3 rounded-md px-3 py-2.5 text-[15px] font-medium transition-colors',
-                          active
-                            ? 'bg-primary text-primary-foreground'
-                            : 'text-foreground/80 hover:bg-accent hover:text-accent-foreground',
-                        )}
-                      >
-                        <item.icon className="h-5 w-5 shrink-0" />
-                        <span className="flex-1">{item.title}</span>
-                        {active && (
-                          <motion.span layoutId="sidebar-active" className="h-1.5 w-1.5 rounded-full bg-primary-foreground" />
-                        )}
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ))}
-        </div>
+            )}
+            <ul className="space-y-0.5">
+              {section.items.map((item) => (
+                <li key={item.title}>
+                  <Item
+                    item={item}
+                    collapsed={collapsed}
+                    trail={trail}
+                    onExpand={() => onToggle?.()}
+                    onNavigate={onNavigate}
+                  />
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
       </nav>
-    </aside>
+    </div>
   );
 }

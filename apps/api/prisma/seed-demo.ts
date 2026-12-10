@@ -163,7 +163,7 @@ async function main() {
   const faculty = await prisma.faculty.upsert({
     where: { code: 'FST' },
     update: {},
-    create: { code: 'FST', name: 'Faculty of Science & Technology', dean: 'Dr. Ada Lovelace' },
+    create: { code: 'FST', name: 'Faculty of Science & Technology' },
   });
 
   const deptMap: Record<string, string> = {};
@@ -193,13 +193,14 @@ async function main() {
     const ay = await prisma.academicYear.upsert({
       where: { name: s.ayName },
       update: {},
-      create: { name: s.ayName, startDate: new Date(s.ayStart), endDate: new Date(s.ayEnd), isCurrent: s.ayName === '2025/2026' },
+      create: { name: s.ayName, startDate: new Date(s.ayStart), endDate: new Date(s.ayEnd), isCurrent: s.ayName === '2025/2026', status: s.ayName === '2025/2026' ? 'ACTIVE' : 'PLANNED' },
     });
     const sem = await prisma.semester.upsert({
       where: { code: s.code },
       update: {},
       create: {
         name: s.name, code: s.code, academicYearId: ay.id,
+        number: SEMESTER_DEFS.filter((x) => x.ayName === s.ayName).findIndex((x) => x.code === s.code) + 1,
         startDate: new Date(s.start), endDate: new Date(s.end),
         registrationDeadline: new Date(s.start),
         isActive: s.code === 'SPRING-2026',

@@ -25,10 +25,10 @@ export class SemesterTransitionsController {
     return this.transitions.complete(id, actorId);
   }
 
-  @Post(':id/archive')
+  @Post(':id/close')
   @Permissions(Permission.MANAGE_ACADEMIC)
-  @ApiOperation({ summary: 'Archive a semester' })
-  archive(@Param('id') id: string, @CurrentUser('id') actorId?: string) {
-    return this.transitions.archive(id, actorId);
+  @ApiOperation({ summary: 'Close a completed semester' })
+  close(@Param('id') id: string, @CurrentUser('id') actorId?: string) {
+    return this.transitions.close(id, actorId);
   }
 }

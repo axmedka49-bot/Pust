@@ -8,7 +8,6 @@ const PROTECTED_PREFIXES = [
   '/lecturer',
   '/student',
   '/students',
-  '/courses',
   '/timetable',
   '/exams',
   '/finance',
@@ -50,7 +49,7 @@ export const config = {
     '/lecturer/:path*',
     '/student/:path*',
     '/students/:path*',
-    '/courses/:path*',
+    
     '/timetable/:path*',
     '/exams/:path*',
     '/finance/:path*',

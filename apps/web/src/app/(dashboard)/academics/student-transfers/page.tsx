@@ -27,7 +27,7 @@ interface StudentPage {
 
 interface Movement {
   id: string;
-  type: 'SHIFT' | 'BATCH' | 'SEMESTER';
+  type: 'SHIFT' | 'BATCH' | 'SEMESTER' | 'SECTION';
   fromLabel: string | null;
   toLabel: string;
   reason: string | null;

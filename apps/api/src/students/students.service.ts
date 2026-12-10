@@ -205,9 +205,29 @@ export class StudentsService {
       }
     }
 
+    // A batch belongs to one program, so changing program means leaving the batch.
+    let leftBatch: string | undefined;
+    if (programId !== undefined) {
+      const current = await this.prisma.studentProfile.findUnique({ where: { id }, include: { batch: true } });
+      if (current?.batch && current.batch.programId !== programId) leftBatch = current.batch.name;
+    }
+
     const updated = await this.prisma.studentProfile.update({
       where: { id },
       data: {
+        ...(leftBatch && {
+          batchId: null,
+          sectionId: null,
+          movements: {
+            create: {
+              type: 'BATCH' as const,
+              fromLabel: leftBatch,
+              toLabel: 'No batch',
+              reason: 'Program changed',
+              createdBy: actorId,
+            },
+          },
+        }),
         campusId: dto.campusId,
         dateOfBirth: dto.dateOfBirth ? new Date(dto.dateOfBirth) : undefined,
         gender: dto.gender,

@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Pencil, RotateCcw, Save } from 'lucide-react';
 import { getStudent, updateStudent, StudentDetail, StudentStatus } from '@/lib/students-api';
 import { listCampuses } from '@/lib/registrar-api';
-import { listEntity } from '@/lib/academics';
+import { listAll } from '@/lib/academics';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -43,7 +43,7 @@ export function ProfileTab({ studentId }: { studentId: string }) {
 
   const programs = useQuery({
     queryKey: ['profile-programs'],
-    queryFn: () => listEntity<ProgramRow>('programs', 1, 500).then((r) => r.data),
+    queryFn: () => listAll<ProgramRow>('programs'),
   });
   const campuses = useQuery({ queryKey: ['profile-campuses'], queryFn: () => listCampuses() });
 

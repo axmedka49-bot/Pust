@@ -88,26 +88,146 @@ export class MovementsService {
     return this.done('shift', shift.id, moving.length, students.length, actorId);
   }
 
+  /**
+   * Puts students in a batch, optionally in one of its sections. The batch row is
+   * locked so that two requests cannot both fill the last free places.
+   */
   async assignBatch(dto: AssignBatchDto, actorId: string) {
-    const batch = await this.prisma.batch.findUnique({ where: { id: dto.batchId } });
-    if (!batch || !batch.active) throw new BadRequestException('Batch not found or inactive');
     const students = await this.load(dto.studentProfileIds);
-    const wrong = students.filter((s) => s.programId && s.programId !== batch.programId);
-    if (wrong.length) {
+    const { batch, moved } = await this.prisma.$transaction(async (tx) => {
+      const batch = await this.lockBatch(tx, dto.batchId);
+      const section = dto.sectionId ? await this.section(tx, batch.id, dto.sectionId) : null;
+
+      const wrong = students.filter((s) => s.programId && s.programId !== batch.programId);
+      if (wrong.length) {
+        throw new BadRequestException(`Not in the program of this batch: ${this.numbers(wrong)}`);
+      }
+      const inactive = students.filter((s) => s.status !== 'ACTIVE');
+      if (inactive.length) throw new BadRequestException(`Not active students: ${this.numbers(inactive)}`);
+
+      const joining = students.filter((s) => s.batchId !== batch.id);
+      const placing = section ? students.filter((s) => s.sectionId !== section.id) : [];
+      await this.checkRoom(tx, 'batch', batch.id, batch.capacity, joining.length);
+      if (section) await this.checkRoom(tx, 'section', section.id, section.capacity, placing.length);
+
+      const changed = [...new Set([...joining, ...placing])];
+      await tx.studentProfile.updateMany({
+        where: { id: { in: joining.map((s) => s.id) } },
+        data: { batchId: batch.id, programId: batch.programId, sectionId: null },
+      });
+      if (section) {
+        await tx.studentProfile.updateMany({
+          where: { id: { in: placing.map((s) => s.id) } },
+          data: { sectionId: section.id },
+        });
+      }
+      await tx.studentMovement.createMany({
+        data: changed.map((s) => ({
+          studentProfileId: s.id,
+          type: s.batchId === batch.id ? MovementType.SECTION : MovementType.BATCH,
+          fromLabel: s.batchId === batch.id ? s.section?.name : s.batch?.name,
+          toLabel: s.batchId === batch.id ? section!.name : batch.name,
+          reason: dto.reason,
+          createdBy: actorId,
+        })),
+      });
+      return { batch, moved: changed.length };
+    });
+    return this.done('batch', batch.id, moved, students.length, actorId);
+  }
+
+  /** Moves members of a batch between its sections; a null section unassigns them. */
+  async setSection(batchId: string, ids: string[], sectionId: string | null, actorId: string) {
+    const students = await this.members(batchId, ids);
+    const moved = await this.prisma.$transaction(async (tx) => {
+      await this.lockBatch(tx, batchId);
+      const section = sectionId ? await this.section(tx, batchId, sectionId) : null;
+      const moving = students.filter((s) => s.sectionId !== sectionId);
+      if (section) await this.checkRoom(tx, 'section', section.id, section.capacity, moving.length);
+
+      await tx.studentProfile.updateMany({
+        where: { id: { in: moving.map((s) => s.id) } },
+        data: { sectionId },
+      });
+      await tx.studentMovement.createMany({
+        data: moving.map((s) => ({
+          studentProfileId: s.id,
+          type: MovementType.SECTION,
+          fromLabel: s.section?.name,
+          toLabel: section?.name ?? 'No section',
+          createdBy: actorId,
+        })),
+      });
+      return moving.length;
+    });
+    return this.done('section', sectionId ?? batchId, moved, students.length, actorId);
+  }
+
+  async removeFromBatch(batchId: string, ids: string[], reason: string | undefined, actorId: string) {
+    const students = await this.members(batchId, ids);
+    await this.prisma.$transaction(async (tx) => {
+      await this.lockBatch(tx, batchId);
+      await tx.studentProfile.updateMany({
+        where: { id: { in: students.map((s) => s.id) } },
+        data: { batchId: null, sectionId: null },
+      });
+      await tx.studentMovement.createMany({
+        data: students.map((s) => ({
+          studentProfileId: s.id,
+          type: MovementType.BATCH,
+          fromLabel: s.batch?.name,
+          toLabel: 'No batch',
+          reason,
+          createdBy: actorId,
+        })),
+      });
+    });
+    return this.done('batch-removal', batchId, students.length, students.length, actorId);
+  }
+
+  private async lockBatch(tx: Prisma.TransactionClient, id: string) {
+    await tx.$queryRaw`SELECT id FROM batches WHERE id = ${id} FOR UPDATE`;
+    const batch = await tx.batch.findUnique({ where: { id } });
+    if (!batch) throw new NotFoundException('Batch not found');
+    if (batch.status === 'CLOSED') throw new BadRequestException(`${batch.name} is closed`);
+    return batch;
+  }
+
+  private async section(tx: Prisma.TransactionClient, batchId: string, id: string) {
+    const section = await tx.batchSection.findUnique({ where: { id } });
+    if (!section || section.batchId !== batchId) {
+      throw new BadRequestException('That section does not belong to the batch');
+    }
+    return section;
+  }
+
+  private async checkRoom(
+    tx: Prisma.TransactionClient,
+    kind: 'batch' | 'section',
+    id: string,
+    capacity: number | null,
+    adding: number,
+  ) {
+    if (!capacity || !adding) return;
+    const taken = await tx.studentProfile.count({
+      where: kind === 'batch' ? { batchId: id } : { sectionId: id },
+    });
+    if (taken + adding > capacity) {
       throw new BadRequestException(
-        `Not in the program of this batch: ${wrong.map((s) => s.studentId).join(', ')}`,
+        `The ${kind} has ${Math.max(capacity - taken, 0)} free places; ${adding} students were selected`,
       );
     }
-    const moving = students.filter((s) => s.batchId !== batch.id);
+  }
 
-    await this.prisma.$transaction([
-      this.prisma.studentProfile.updateMany({
-        where: { id: { in: moving.map((s) => s.id) } },
-        data: { batchId: batch.id, programId: batch.programId },
-      }),
-      this.record(MovementType.BATCH, moving.map((s) => [s.id, s.batch?.name]), batch.name, dto.reason, actorId),
-    ]);
-    return this.done('batch', batch.id, moving.length, students.length, actorId);
+  private async members(batchId: string, ids: string[]) {
+    const students = await this.load(ids);
+    const outside = students.filter((s) => s.batchId !== batchId);
+    if (outside.length) throw new BadRequestException(`Not in this batch: ${this.numbers(outside)}`);
+    return students;
+  }
+
+  private numbers(students: { studentId: string }[]) {
+    return students.map((s) => s.studentId).join(', ');
   }
 
   /**
@@ -155,7 +275,7 @@ export class MovementsService {
     const unique = [...new Set(ids)];
     const students = await this.prisma.studentProfile.findMany({
       where: { id: { in: unique } },
-      include: { shift: true, batch: true },
+      include: { shift: true, batch: true, section: true },
     });
     if (students.length !== unique.length) throw new NotFoundException('One or more students were not found');
     return students;

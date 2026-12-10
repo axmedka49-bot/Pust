@@ -16,16 +16,24 @@ import {
   ClipboardList,
   TrendingUp,
   MessageSquare,
+  Landmark,
+  UsersRound,
+  Clock,
+  BarChart3,
   type LucideIcon,
 } from 'lucide-react';
-import { RoleKey } from '@university-erp/shared';
+import { Permission, RoleKey, type PermissionKey } from '@university-erp/shared';
 
-export interface NavItem {
+export interface NavLink {
   title: string;
   href: string;
+}
+
+export interface NavItem extends Partial<NavLink> {
+  title: string;
   icon: LucideIcon;
-  /** Roles allowed to see this item. Empty = everyone authenticated. */
-  roles?: RoleKey[];
+  /** Sub-pages. An item has either an href or children. */
+  children?: NavLink[];
 }
 
 export interface NavSection {
@@ -34,133 +42,183 @@ export interface NavSection {
 }
 
 interface NavOptions {
-  isAdmin: boolean;
   roles: RoleKey[];
+  permissions: PermissionKey[];
 }
 
-function allowed(roles: RoleKey[], allowedRoles?: RoleKey[]): boolean {
-  if (!allowedRoles || allowedRoles.length === 0) return true;
-  return allowedRoles.some((r) => roles.includes(r));
+const link = (title: string, href: string): NavLink => ({ title, href });
+
+/** The academic module's main sections. Shown by permission, not role name. */
+function academicItems(can: (p: PermissionKey) => boolean): NavItem[] {
+  if (!can(Permission.MANAGE_ACADEMIC)) return [];
+  const items: NavItem[] = [
+    { title: 'Academic Dashboard', icon: LayoutDashboard, href: '/academics' },
+    {
+      title: 'Academic Structure',
+      icon: Landmark,
+      children: [
+        link('Faculties', '/academics/faculties'),
+        link('Departments', '/academics/departments'),
+        link('Programs', '/academics/programs'),
+        link('Academic levels', '/academics/academic-levels'),
+      ],
+    },
+    {
+      title: 'Academic Calendar',
+      icon: CalendarDays,
+      children: [
+        link('Academic years', '/academics/academic-years'),
+        link('Semesters', '/academics/semesters'),
+        link('Calendar events', '/academics/calendar-events'),
+      ],
+    },
+    {
+      title: 'Batch Management',
+      icon: UsersRound,
+      children: [
+        link('Batches', '/academics/batches'),
+        link('Shifts', '/academics/shifts'),
+        link('Student transfers', '/academics/student-transfers'),
+      ],
+    },
+    {
+      title: 'Curriculum Management',
+      icon: BookOpen,
+      children: [
+        link('Courses', '/academics/courses'),
+        link('Course categories', '/academics/categories'),
+        link('Program courses', '/academics/program-courses'),
+        link('Course assignments', '/academics/course-assignments'),
+      ],
+    },
+    {
+      title: 'Student Progression',
+      icon: TrendingUp,
+      children: [
+        link('Course registration', '/academics/registration'),
+        link('Semester promotion', '/academics/semester-promotion'),
+        link('Graduation audit', '/academics/graduation-audit'),
+      ],
+    },
+  ];
+  if (can(Permission.MANAGE_TIMETABLE)) {
+    items.push({
+      title: 'Timetable Management',
+      icon: Clock,
+      children: [
+        link('Overview', '/timetable'),
+        link('Weekly view', '/timetable/weekly'),
+        link('Calendar view', '/timetable/calendar'),
+        link('Scheduling', '/timetable/scheduling'),
+        link('Class slots', '/timetable/slots'),
+        link('Rooms', '/timetable/rooms'),
+        link('Conflicts', '/timetable/conflicts'),
+      ],
+    });
+  }
+  if (can(Permission.MANAGE_EXAMS)) {
+    items.push({
+      title: 'Examination Management',
+      icon: ClipboardCheck,
+      children: [
+        link('Overview', '/exams'),
+        link('Examinations', '/exams/exams'),
+        link('Marks entry', '/exams/marks'),
+        link('Grades', '/exams/grades'),
+        link('Final review', '/exams/final-review'),
+        link('Results', '/exams/results'),
+        link('Exam templates', '/exams/templates'),
+        link('Assignments', '/assignments'),
+      ],
+    });
+  }
+  if (can(Permission.VIEW_ACADEMIC_REPORTS)) {
+    items.push({ title: 'Academic Reports', icon: BarChart3, href: '/reports' });
+  }
+  return items;
 }
 
-const ADMIN_ROLES = [RoleKey.SUPER_ADMIN, RoleKey.INSTITUTION_ADMIN];
-
-/** Staff/system roles that can use shared operational tools (search, reports, certificates). */
-const STAFF_ROLES = [
-  RoleKey.SUPER_ADMIN,
-  RoleKey.INSTITUTION_ADMIN,
-  RoleKey.REGISTRAR,
-  RoleKey.FACULTY_DEAN,
-  RoleKey.FINANCE_OFFICER,
-  RoleKey.HR_OFFICER,
-];
-
-/** Role-aware navigation tree for the sidebar. */
-export function buildNavigation(options: NavOptions): NavSection[] {
-  const { isAdmin, roles } = options;
-  const isStudent = roles.includes(RoleKey.STUDENT);
-  const isLecturer = roles.includes(RoleKey.LECTURER);
-  const isSystemAdmin = allowed(roles, ADMIN_ROLES);
-
+/** Permission and role aware navigation tree for the sidebar. */
+export function buildNavigation({ roles, permissions }: NavOptions): NavSection[] {
+  const can = (p: PermissionKey) => permissions.includes(p);
+  const has = (...keys: RoleKey[]) => keys.some((r) => roles.includes(r));
+  const isStudent = has(RoleKey.STUDENT);
+  const isLecturer = has(RoleKey.LECTURER);
   const sections: NavSection[] = [];
+  const add = (label: string, items: NavItem[]) => items.length && sections.push({ label, items });
+  const when = (condition: boolean, item: NavItem) => (condition ? [item] : []);
 
-  sections.push({
-    label: 'Overview',
-    items: [
-      ...(isStudent
-        ? [{ title: 'My Dashboard', href: '/student', icon: LayoutDashboard }]
-        : isLecturer
-          ? []
-          : [{ title: 'Dashboard', href: '/dashboard', icon: LayoutDashboard }]),
-    ],
-  });
-
-  if (isAdmin || allowed(roles, [RoleKey.REGISTRAR, RoleKey.INSTITUTION_ADMIN])) {
-    sections.push({
-      label: 'Academics',
-      items: [
-        { title: 'Students', href: '/students', icon: GraduationCap, roles: [RoleKey.REGISTRAR, RoleKey.INSTITUTION_ADMIN] },
-        { title: 'Academic Admin', href: '/academics', icon: BookOpen, roles: [RoleKey.REGISTRAR, RoleKey.INSTITUTION_ADMIN] },
-        { title: 'Registrar', href: '/registrar', icon: FileBadge, roles: [RoleKey.REGISTRAR, RoleKey.INSTITUTION_ADMIN] },
-        { title: 'Courses', href: '/courses', icon: BookOpen, roles: [RoleKey.REGISTRAR, RoleKey.INSTITUTION_ADMIN] },
-        { title: 'Timetable', href: '/timetable', icon: CalendarDays },
-        { title: 'Assignments', href: '/assignments', icon: ClipboardCheck, roles: [RoleKey.SUPER_ADMIN, RoleKey.INSTITUTION_ADMIN] },
-        { title: 'Examinations', href: '/exams', icon: ClipboardCheck, roles: [RoleKey.REGISTRAR, RoleKey.INSTITUTION_ADMIN] },
-      ],
-    });
-  }
-
-  sections.push({
-    label: 'Operations',
-    items: [
-      { title: 'Finance', href: '/finance', icon: Wallet, roles: [RoleKey.FINANCE_OFFICER, RoleKey.INSTITUTION_ADMIN] },
-      { title: 'HR & Payroll', href: '/hr', icon: BadgeDollarSign, roles: [RoleKey.HR_OFFICER, RoleKey.INSTITUTION_ADMIN] },
-      { title: 'Reports', href: '/reports', icon: Award, roles: STAFF_ROLES },
-      { title: 'Certificates', href: '/certificates', icon: FileBadge, roles: [RoleKey.SUPER_ADMIN, RoleKey.INSTITUTION_ADMIN, RoleKey.REGISTRAR, RoleKey.FACULTY_DEAN] },
-    ],
-  });
-
-  if (isAdmin || isSystemAdmin) {
-    sections.push({
-      label: 'Administration',
-      items: [
-        { title: 'Users', href: '/admin/users', icon: Users },
-        { title: 'Roles & Permissions', href: '/admin/permissions', icon: ShieldCheck },
-        { title: 'Campuses', href: '/admin/campuses', icon: Building2 },
-        { title: 'Audit Logs', href: '/admin/audit', icon: FileText },
-        { title: 'Settings', href: '/settings', icon: Settings },
-      ],
-    });
-  }
+  add('Overview', [
+    ...when(!isStudent && !isLecturer, { title: 'Dashboard', href: '/dashboard', icon: LayoutDashboard }),
+  ]);
+  add('Academic', academicItems(can));
+  add('Students & registry', [
+    ...when(can(Permission.MANAGE_STUDENT_RECORDS), { title: 'Students', href: '/students', icon: GraduationCap }),
+    ...when(can(Permission.MANAGE_ADMISSIONS), { title: 'Registrar', href: '/registrar', icon: FileBadge }),
+  ]);
+  add('Operations', [
+    ...when(can(Permission.MANAGE_FINANCE), { title: 'Finance', href: '/finance', icon: Wallet }),
+    ...when(can(Permission.MANAGE_HR), { title: 'HR & Payroll', href: '/hr', icon: BadgeDollarSign }),
+    ...when(can(Permission.VIEW_REPORTS) && !can(Permission.VIEW_ACADEMIC_REPORTS), {
+      title: 'Reports',
+      href: '/reports',
+      icon: Award,
+    }),
+    ...when(has(RoleKey.SUPER_ADMIN, RoleKey.INSTITUTION_ADMIN, RoleKey.REGISTRAR, RoleKey.FACULTY_DEAN), {
+      title: 'Certificates',
+      href: '/certificates',
+      icon: FileBadge,
+    }),
+  ]);
+  add('Administration', [
+    ...when(can(Permission.MANAGE_USERS), { title: 'Users', href: '/admin/users', icon: Users }),
+    ...when(can(Permission.MANAGE_ROLES), { title: 'Roles & Permissions', href: '/admin/permissions', icon: ShieldCheck }),
+    ...when(can(Permission.MANAGE_CAMPUSES), { title: 'Campuses', href: '/admin/campuses', icon: Building2 }),
+    ...when(can(Permission.VIEW_AUDIT_LOGS), { title: 'Audit Logs', href: '/admin/audit', icon: FileText }),
+    ...when(has(RoleKey.SUPER_ADMIN, RoleKey.INSTITUTION_ADMIN), { title: 'Settings', href: '/settings', icon: Settings }),
+  ]);
 
   if (isLecturer) {
-    sections.push({
-      label: 'Lecturer',
-      items: [
-        { title: 'Dashboard', href: '/lecturer', icon: LayoutDashboard },
-        { title: 'My Courses', href: '/lecturer/courses', icon: BookOpen },
-        { title: 'Timetable', href: '/lecturer/timetable', icon: CalendarDays },
-        { title: 'Attendance', href: '/lecturer/attendance', icon: ClipboardCheck },
-        { title: 'Assignments', href: '/lecturer/assignments', icon: FileText },
-        { title: 'Grade Entry', href: '/lecturer/grade-entry', icon: ClipboardList },
-        { title: 'Student Progress', href: '/lecturer/progress', icon: TrendingUp },
-        { title: 'Messaging', href: '/lecturer/messaging', icon: MessageSquare },
-      ],
-    });
+    add('Lecturer', [
+      { title: 'Dashboard', href: '/lecturer', icon: LayoutDashboard },
+      { title: 'My Courses', href: '/lecturer/courses', icon: BookOpen },
+      { title: 'Timetable', href: '/lecturer/timetable', icon: CalendarDays },
+      { title: 'Attendance', href: '/lecturer/attendance', icon: ClipboardCheck },
+      { title: 'Assignments', href: '/lecturer/assignments', icon: FileText },
+      { title: 'Grade Entry', href: '/lecturer/grade-entry', icon: ClipboardList },
+      { title: 'Student Progress', href: '/lecturer/progress', icon: TrendingUp },
+      { title: 'Messaging', href: '/lecturer/messaging', icon: MessageSquare },
+    ]);
   }
-
-  if (roles.includes(RoleKey.FACULTY_DEAN)) {
-    sections.push({
-      label: 'Faculty',
-      items: [
-        { title: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
-        { title: 'Students', href: '/students', icon: GraduationCap },
-        { title: 'Courses', href: '/courses', icon: BookOpen },
-        { title: 'Timetable', href: '/timetable', icon: CalendarDays },
-        { title: 'Reports', href: '/reports', icon: TrendingUp },
-      ],
-    });
-  }
-
   if (isStudent) {
-    sections.push({
-      label: 'Student',
-      items: [
-        { title: 'Assignments', href: '/student/assignments', icon: ClipboardCheck },
-        { title: 'Courses', href: '/student/courses', icon: BookOpen },
-        { title: 'Attendance', href: '/student/attendance', icon: CalendarDays },
-        { title: 'Results', href: '/student/results', icon: Award },
-        { title: 'Transcript', href: '/student/transcript', icon: FileBadge },
-        { title: 'Fees', href: '/student/fees', icon: Wallet },
-        { title: 'Notifications', href: '/student/notifications', icon: FileText },
-      ],
-    });
+    add('Student', [
+      { title: 'My Dashboard', href: '/student', icon: LayoutDashboard },
+      { title: 'Assignments', href: '/student/assignments', icon: ClipboardCheck },
+      { title: 'Courses', href: '/student/courses', icon: BookOpen },
+      { title: 'Attendance', href: '/student/attendance', icon: CalendarDays },
+      { title: 'Results', href: '/student/results', icon: Award },
+      { title: 'Transcript', href: '/student/transcript', icon: FileBadge },
+      { title: 'Fees', href: '/student/fees', icon: Wallet },
+      { title: 'Notifications', href: '/student/notifications', icon: FileText },
+    ]);
   }
+  return sections;
+}
 
-  return sections
-    .map((section) => ({
-      ...section,
-      items: section.items.filter((item) => allowed(roles, item.roles)),
-    }))
-    .filter((section) => section.items.length > 0);
+/** Trail of titles leading to a path, taken from the navigation tree. */
+export function breadcrumbs(sections: NavSection[], pathname: string): { title: string; href?: string }[] {
+  let best: { href: string; trail: { title: string; href?: string }[] } | null = null;
+  for (const section of sections) {
+    for (const item of section.items) {
+      const candidates = item.children
+        ? item.children.map((c) => ({ href: c.href, trail: [{ title: item.title }, c] }))
+        : [{ href: item.href!, trail: [{ title: item.title, href: item.href }] }];
+      for (const c of candidates) {
+        const match = pathname === c.href || pathname.startsWith(`${c.href}/`);
+        if (match && (!best || c.href.length > best.href.length)) best = c;
+      }
+    }
+  }
+  if (!best) return [];
+  return pathname === best.href ? best.trail : [...best.trail, { title: 'Details' }];
 }

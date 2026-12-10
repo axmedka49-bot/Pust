@@ -1,6 +1,6 @@
 # Academic Management Module: analysis and development plan
 
-Status: **proposed**, awaiting approval. Last updated 10 December 2026.
+Status: **approved; phases 1–4 built** (end-to-end tested through the API), phases 5–12 to do. Last updated 10 December 2026.
 
 ## 1. What exists today
 
@@ -73,6 +73,8 @@ erDiagram
 ```
 
 Rules for every table: UUID primary key, `createdAt` and `updatedAt`, indexed foreign keys, unique business keys. Academic history is never hard-deleted: reference data is deactivated (`archivedAt`), and foreign keys from history use `Restrict`.
+
+Still open from phase 2: finer permissions, HOD and Examination Officer roles, faculty and department scoping, and keeping edited role permissions on re-seed. Still open from phase 4: section timetables and classrooms (phase 9).
 
 Prisma has no model factories. Seeders plus small test factory functions will cover that requirement.
 

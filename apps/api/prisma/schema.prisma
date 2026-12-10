@@ -131,6 +131,8 @@ model User {
   timetableSlots TimetableSlot[]
   sentMessages   Message[]              @relation("sentMessages")
   courseAssignments CourseAssignment[]
+  deanOf            Faculty[]              @relation("facultyDean")
+  headOf            Department[]           @relation("departmentHead")
 
   @@index([email])
   @@index([campusId])
@@ -177,6 +179,8 @@ model StudentProfile {
 
   batchId   String?
   batch     Batch?            @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  sectionId String?
+  section   BatchSection?     @relation(fields: [sectionId], references: [id], onDelete: SetNull)
   shiftId   String?
   shift     Shift?            @relation(fields: [shiftId], references: [id], onDelete: SetNull)
   movements StudentMovement[]
@@ -214,6 +218,7 @@ model StudentProfile {
   @@index([status])
   @@index([campusId])
   @@index([batchId])
+  @@index([sectionId])
   @@index([shiftId])
   @@map("student_profiles")
 }
@@ -1241,9 +1246,13 @@ model Faculty {
   code        String   @unique
   name        String
   description String?
-  dean        String?
+  deanId      String?
+  dean        User?    @relation("facultyDean", fields: [deanId], references: [id], onDelete: SetNull)
+  email       String?
+  phone       String?
   active      Boolean  @default(true)
   createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
 
   departments   Department[]
   courses       Course[]
@@ -1259,11 +1268,13 @@ model Department {
   code        String   @unique
   name        String
   facultyId   String
-  faculty     Faculty  @relation(fields: [facultyId], references: [id], onDelete: Cascade)
-  head        String?
+  faculty     Faculty  @relation(fields: [facultyId], references: [id], onDelete: Restrict)
+  headId      String?
+  head        User?    @relation("departmentHead", fields: [headId], references: [id], onDelete: SetNull)
   description String?
   active      Boolean  @default(true)
   createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
 
   programs      Program[]
   courses       Course[]
@@ -1279,12 +1290,18 @@ model Program {
   code              String       @unique
   name              String
   departmentId      String
-  department        Department   @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  department        Department   @relation(fields: [departmentId], references: [id], onDelete: Restrict)
   level             ProgramLevel @default(BACHELORS)
   durationYears     Int          @default(4)
   creditRequirement Int          @default(120)
+  totalSemesters        Int      @default(8)
+  description           String?
+  admissionRequirements String?
   active            Boolean      @default(true)
   createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @default(now()) @updatedAt
+
+  academicLevels  ProgramAcademicLevel[]
 
   programCourses  ProgramCourse[]
   studentProfiles StudentProfile[]
@@ -1315,7 +1332,23 @@ enum SemesterStatus {
   UPCOMING
   ACTIVE
   COMPLETED
-  ARCHIVED
+  CLOSED
+}
+
+enum AcademicYearStatus {
+  PLANNED
+  ACTIVE
+  CLOSED
+}
+
+enum CalendarEventType {
+  REGISTRATION
+  LECTURES
+  EXAMINATION
+  HOLIDAY
+  RESULTS
+  GRADUATION
+  OTHER
 }
 
 model AcademicYear {
@@ -1323,10 +1356,14 @@ model AcademicYear {
   name      String   @unique
   startDate DateTime
   endDate   DateTime
-  isCurrent Boolean  @default(false)
+  isCurrent Boolean            @default(false)
+  status    AcademicYearStatus @default(PLANNED)
   createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
 
+  batches Batch[]
   semesters Semester[]
+  events    AcademicCalendarEvent[]
 
   @@map("academic_years")
 }
@@ -1336,14 +1373,21 @@ model Semester {
   name                 String
   code                 String         @unique
   academicYearId       String
-  academicYear         AcademicYear   @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  academicYear         AcademicYear   @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  number               Int
   startDate            DateTime
   endDate              DateTime
+  registrationOpens    DateTime?
   registrationDeadline DateTime?
+  examStart            DateTime?
+  examEnd              DateTime?
+  resultsPublishAt     DateTime?
+  updatedAt            DateTime       @default(now()) @updatedAt
   status               SemesterStatus @default(UPCOMING)
   isActive             Boolean        @default(false)
   createdAt            DateTime       @default(now())
 
+  startingBatches Batch[] @relation("batchStartingSemester")
   studentEnrollments StudentEnrollment[]
   semesterEnrollments SemesterEnrollment[]
   timetableSlots     TimetableSlot[]
@@ -1353,7 +1397,9 @@ model Semester {
   tuitions           Tuition[]
   invoices           Invoice[]
   courseAssignments  CourseAssignment[]
+  events             AcademicCalendarEvent[]
 
+  @@unique([academicYearId, number])
   @@index([code])
   @@map("semesters")
 }
@@ -1636,26 +1682,57 @@ model Shift {
 }
 
 /// An intake group within a program, e.g. "CS 2026".
+enum BatchStatus {
+  PLANNED
+  ACTIVE
+  CLOSED
+}
+
 model Batch {
-  id         String   @id @default(uuid())
-  code       String   @unique
-  name       String
-  programId  String
-  program    Program  @relation(fields: [programId], references: [id], onDelete: Cascade)
-  intakeYear String?
-  active     Boolean  @default(true)
-  createdAt  DateTime @default(now())
+  id                     String        @id @default(uuid())
+  code                   String        @unique
+  name                   String
+  programId              String
+  program                Program       @relation(fields: [programId], references: [id], onDelete: Restrict)
+  admissionYearId        String?
+  admissionYear          AcademicYear? @relation(fields: [admissionYearId], references: [id], onDelete: Restrict)
+  startingSemesterId     String?
+  startingSemester       Semester?     @relation("batchStartingSemester", fields: [startingSemesterId], references: [id], onDelete: Restrict)
+  expectedGraduationYear Int?
+  capacity               Int?
+  description            String?
+  status                 BatchStatus   @default(PLANNED)
+  createdAt              DateTime      @default(now())
+  updatedAt              DateTime      @default(now()) @updatedAt
+
+  students StudentProfile[]
+  sections BatchSection[]
+
+  @@index([programId])
+  @@index([admissionYearId])
+  @@map("batches")
+}
+
+model BatchSection {
+  id        String   @id @default(uuid())
+  batchId   String
+  batch     Batch    @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  name      String
+  capacity  Int?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
 
   students StudentProfile[]
 
-  @@index([programId])
-  @@map("batches")
+  @@unique([batchId, name])
+  @@map("batch_sections")
 }
 
 enum MovementType {
   SHIFT
   BATCH
   SEMESTER
+  SECTION
 }
 
 /// History of shift, batch and semester changes. Labels are stored as text so
@@ -1674,4 +1751,52 @@ model StudentMovement {
   @@index([studentProfileId])
   @@index([createdAt])
   @@map("student_movements")
+}
+
+// --------------------------------------------------------------------------
+// Academic levels and calendar events
+// --------------------------------------------------------------------------
+
+model AcademicLevel {
+  id          String   @id @default(uuid())
+  number      Int      @unique
+  name        String
+  description String?
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  programs ProgramAcademicLevel[]
+
+  @@map("academic_levels")
+}
+
+model ProgramAcademicLevel {
+  programId String
+  program   Program       @relation(fields: [programId], references: [id], onDelete: Cascade)
+  levelId   String
+  level     AcademicLevel @relation(fields: [levelId], references: [id], onDelete: Restrict)
+
+  @@id([programId, levelId])
+  @@index([levelId])
+  @@map("program_levels")
+}
+
+model AcademicCalendarEvent {
+  id             String            @id @default(uuid())
+  title          String
+  type           CalendarEventType @default(OTHER)
+  startDate      DateTime
+  endDate        DateTime
+  description    String?
+  academicYearId String
+  academicYear   AcademicYear      @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  semesterId     String?
+  semester       Semester?         @relation(fields: [semesterId], references: [id], onDelete: SetNull)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  @@index([startDate])
+  @@index([academicYearId])
+  @@map("academic_calendar_events")
 }
