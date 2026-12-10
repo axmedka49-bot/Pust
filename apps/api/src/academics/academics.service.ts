@@ -12,7 +12,9 @@ type Model =
   | 'academicYear'
   | 'semester'
   | 'programCourse'
-  | 'courseAssignment';
+  | 'courseAssignment'
+  | 'shift'
+  | 'batch';
 
 interface EntityDef {
   model: Model;
@@ -27,6 +29,18 @@ interface EntityDef {
 }
 
 const DEFS: Record<string, EntityDef> = {
+  shifts: {
+    model: 'shift',
+    fields: ['code', 'name', 'startTime', 'endTime', 'active'],
+    include: {},
+    boolFields: ['active'],
+  },
+  batches: {
+    model: 'batch',
+    fields: ['code', 'name', 'programId', 'intakeYear', 'active'],
+    include: { program: true },
+    boolFields: ['active'],
+  },
   faculties: {
     model: 'faculty',
     fields: ['code', 'name', 'description', 'dean', 'active'],
@@ -58,7 +72,7 @@ const DEFS: Record<string, EntityDef> = {
   courses: {
     model: 'course',
     fields: [
-      'code', 'title', 'credits', 'department', 'lecturer', 'semester', 'active',
+      'code', 'title', 'credits', 'active',
       'courseCategoryId', 'facultyId', 'departmentId',
     ],
     include: { faculty: true, departmentInfo: true, courseCategory: true },

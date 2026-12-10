@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRightCircle, CheckCircle2, ChevronLeft, ChevronRight, Filter, Users } from 'lucide-react';
 import { api } from '@/lib/api';
+import { assetList } from '@/lib/academics';
 import { PageHeading } from '@/components/page-heading';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -56,6 +57,8 @@ export default function SemesterPromotionPage() {
   const [facultyId, setFacultyId] = useState('');
   const [departmentId, setDepartmentId] = useState('');
   const [programId, setProgramId] = useState('');
+  const [batchId, setBatchId] = useState('');
+  const [shiftId, setShiftId] = useState('');
   const [incrementYear, setIncrementYear] = useState(false);
   const [result, setResult] = useState<PromoteResult | null>(null);
   const [page, setPage] = useState(1);
@@ -86,6 +89,9 @@ export default function SemesterPromotionPage() {
     queryFn: () => api<ListResult<Program>>('/api/v1/academics/programs?limit=100').then(r => r.data),
   });
 
+  const batches = useQuery({ queryKey: ['academics-refs-batches'], queryFn: () => assetList('batches') });
+  const shifts = useQuery({ queryKey: ['academics-refs-shifts'], queryFn: () => assetList('shifts') });
+
   // Cascading filters
   const filteredSemesters = (allSemesters.data ?? []).filter(
     s => !academicYearId || s.academicYearId === academicYearId
@@ -100,17 +106,19 @@ export default function SemesterPromotionPage() {
   );
 
   // Build preview query params
-  const hasFilter = !!(programId || departmentId || facultyId);
+  const hasFilter = !!(programId || departmentId || facultyId || batchId || shiftId);
 
   // Preview students (paginated)
   const preview = useQuery({
-    queryKey: ['promote-preview', programId, departmentId, facultyId, fromSemesterId, page],
+    queryKey: ['promote-preview', programId, departmentId, facultyId, batchId, shiftId, fromSemesterId, page],
     queryFn: () => {
       const params = new URLSearchParams();
       if (programId) params.set('programId', programId);
       else if (departmentId) params.set('departmentId', departmentId);
       else if (facultyId) params.set('facultyId', facultyId);
       if (fromSemesterId) params.set('fromSemesterId', fromSemesterId);
+      if (batchId) params.set('batchId', batchId);
+      if (shiftId) params.set('shiftId', shiftId);
       params.set('page', String(page));
       params.set('limit', String(PAGE_SIZE));
       return api<PaginatedResult<PreviewStudent>>(
@@ -136,6 +144,8 @@ export default function SemesterPromotionPage() {
           departmentId: (!programId && departmentId) ? departmentId : undefined,
           facultyId: (!programId && !departmentId && facultyId) ? facultyId : undefined,
           incrementYear,
+          batchId: batchId || undefined,
+          shiftId: shiftId || undefined,
         },
       }),
     onSuccess: (res) => {
@@ -268,6 +278,35 @@ export default function SemesterPromotionPage() {
                 ))}
               </select>
             </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="batch">Batch</Label>
+              <select
+                id="batch"
+                value={batchId}
+                onChange={e => { setBatchId(e.target.value); setPage(1); setResult(null); }}
+                className={selectCls}
+              >
+                <option value="">All batches</option>
+                {(batches.data ?? []).map(o => (
+                  <option key={o.id} value={o.id}>{o.label}</option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="shift">Shift</Label>
+              <select
+                id="shift"
+                value={shiftId}
+                onChange={e => { setShiftId(e.target.value); setPage(1); setResult(null); }}
+                className={selectCls}
+              >
+                <option value="">All shifts</option>
+                {(shifts.data ?? []).map(o => (
+                  <option key={o.id} value={o.id}>{o.label}</option>
+                ))}
+              </select>
+            </div>
           </div>
 
           {/* Increment year option */}
@@ -294,7 +333,7 @@ export default function SemesterPromotionPage() {
           </CardTitle>
           <CardDescription>
             {!hasFilter
-              ? 'Select at least a faculty, department, or program above to see students.'
+              ? 'Select a faculty, department, program, batch or shift above to see students.'
               : preview.isLoading
                 ? 'Loading students…'
                 : `${totalStudents} active student(s) found — showing page ${page} of ${totalPages}`}
@@ -303,7 +342,7 @@ export default function SemesterPromotionPage() {
         <CardContent className="space-y-4">
           {!hasFilter ? (
             <p className="text-sm text-muted-foreground">
-              Choose a faculty, department, or program filter to see eligible students.
+              Choose a faculty, department, program, batch or shift filter to see eligible students.
             </p>
           ) : preview.isLoading ? (
             <div className="space-y-2">

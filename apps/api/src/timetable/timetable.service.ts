@@ -157,7 +157,7 @@ export class TimetableViewService {
     const unresolved: { courseId: string; code: string; reason: string }[] = [];
 
     for (const course of courses) {
-      const lecturerId = await this.resolveLecturer(course);
+      const lecturerId = await this.resolveLecturer(course.id, dto.semesterId);
       const courseSlots: { day: number; start: string; end: string }[] = [];
       let placed = 0;
 
@@ -246,14 +246,14 @@ export class TimetableViewService {
     return false;
   }
 
-  private async resolveLecturer(course: Course): Promise<string | null> {
-    if (!course.lecturer) return null;
-    const tokens = (course.lecturer.replace(/^(Dr\.|Mr\.|Mrs\.|Ms\.|Prof\.)\s*/i, '')).split(/\s+/).filter((t) => t.length > 1);
-    const users = await this.prisma.user.findMany({
-      where: { roles: { some: { key: 'LECTURER' } } },
-      select: { id: true, firstName: true, lastName: true },
-    });
-    return users.find((u) => tokens.some((t) => `${u.firstName} ${u.lastName}`.toLowerCase().includes(t.toLowerCase())))?.id ?? null;
+  /** The lecturer assigned to the course for this semester, else the latest assignment. */
+  private async resolveLecturer(courseId: string, semesterId?: string): Promise<string | null> {
+    const latest = { semester: { startDate: 'desc' as const } };
+    const assigned =
+      (semesterId
+        ? await this.prisma.courseAssignment.findFirst({ where: { courseId, semesterId } })
+        : null) ?? (await this.prisma.courseAssignment.findFirst({ where: { courseId }, orderBy: latest }));
+    return assigned?.lecturerId ?? null;
   }
 
   // ------------------------------------------------------------------ helpers

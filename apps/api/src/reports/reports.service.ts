@@ -465,12 +465,13 @@ export class ReportsService {
 
   async facultyReport() {
     const courses = await this.prisma.course.findMany({
-      where: { active: true, lecturer: { not: null } },
+      where: { active: true, courseAssignments: { some: {} } },
       select: {
         id: true,
         code: true,
-        lecturer: true,
         department: true,
+        departmentInfo: { select: { name: true } },
+        courseAssignments: { select: { lecturer: { select: { id: true, firstName: true, lastName: true } } } },
         _count: { select: { enrollments: true, attendance: true } },
       },
     });
@@ -507,11 +508,17 @@ export class ReportsService {
       string,
       { name: string; department: string; courseCount: number; students: number; scoreSum: number; scoreCount: number; present: number; attTotal: number }
     >();
-    for (const c of courses) {
-      const key = c.lecturer ?? 'Unknown';
+    // A lecturer can be assigned to the same course in several semesters.
+    const taught = courses.flatMap((c) =>
+      [...new Map(c.courseAssignments.map((a) => [a.lecturer.id, a.lecturer])).values()].map(
+        (lecturer) => ({ ...c, lecturer }),
+      ),
+    );
+    for (const c of taught) {
+      const key = c.lecturer.id;
       const entry = perLecturer.get(key) ?? {
-        name: key,
-        department: c.department ?? 'Unassigned',
+        name: `${c.lecturer.firstName} ${c.lecturer.lastName}`,
+        department: c.departmentInfo?.name ?? c.department ?? 'Unassigned',
         courseCount: 0,
         students: 0,
         scoreSum: 0,

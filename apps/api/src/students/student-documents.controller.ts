@@ -4,7 +4,7 @@ import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagg
 import { diskStorage } from 'multer';
 import { Response } from 'express';
 import { createReadStream, existsSync } from 'fs';
-import { join } from 'path';
+import { basename, join } from 'path';
 import { Permission } from '@university-erp/shared';
 import { Permissions } from '../common/decorators/permissions.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -56,7 +56,7 @@ export class StudentDocumentStreamController {
   @Permissions(Permission.VIEW_STUDENT_RECORDS)
   @ApiOperation({ summary: 'Stream an uploaded student document' })
   stream(@Param('filename') filename: string, @Res() res: Response) {
-    const safe = filename.split('/').pop() ?? filename;
+    const safe = basename(filename);
     const filePath = join(STUDENT_UPLOADS_DIR, safe);
     if (!existsSync(filePath)) throw new BadRequestException('File not found');
     res.setHeader('Content-Disposition', `attachment; filename="${safe}"`);

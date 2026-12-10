@@ -175,6 +175,12 @@ model StudentProfile {
   enrollmentDate DateTime?
   currentGpa     Float?
 
+  batchId   String?
+  batch     Batch?            @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  shiftId   String?
+  shift     Shift?            @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+  movements StudentMovement[]
+
   programId       String?
   academicProgram Program? @relation(fields: [programId], references: [id], onDelete: SetNull)
 
@@ -207,6 +213,8 @@ model StudentProfile {
   @@index([studentId])
   @@index([status])
   @@index([campusId])
+  @@index([batchId])
+  @@index([shiftId])
   @@map("student_profiles")
 }
 
@@ -1283,6 +1291,7 @@ model Program {
   applications    AdmissionApplication[]
   feeStructures   FeeStructure[]
   discounts       Discount[]
+  batches         Batch[]
 
   @@index([code])
   @@map("programs")
@@ -1606,4 +1615,63 @@ model AssessmentGrade {
   @@index([studentProfileId])
   @@index([courseId])
   @@map("assessment_grades")
+}
+
+// --------------------------------------------------------------------------
+// Shifts, batches and student movement history
+// --------------------------------------------------------------------------
+
+model Shift {
+  id        String   @id @default(uuid())
+  code      String   @unique
+  name      String
+  startTime String?
+  endTime   String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  students StudentProfile[]
+
+  @@map("shifts")
+}
+
+/// An intake group within a program, e.g. "CS 2026".
+model Batch {
+  id         String   @id @default(uuid())
+  code       String   @unique
+  name       String
+  programId  String
+  program    Program  @relation(fields: [programId], references: [id], onDelete: Cascade)
+  intakeYear String?
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+
+  students StudentProfile[]
+
+  @@index([programId])
+  @@map("batches")
+}
+
+enum MovementType {
+  SHIFT
+  BATCH
+  SEMESTER
+}
+
+/// History of shift, batch and semester changes. Labels are stored as text so
+/// the history stays readable if a shift or batch is later renamed or removed.
+model StudentMovement {
+  id               String         @id @default(uuid())
+  studentProfileId String
+  studentProfile   StudentProfile @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
+  type             MovementType
+  fromLabel        String?
+  toLabel          String
+  reason           String?
+  createdBy        String?
+  createdAt        DateTime       @default(now())
+
+  @@index([studentProfileId])
+  @@index([createdAt])
+  @@map("student_movements")
 }

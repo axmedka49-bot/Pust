@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Building2, Landmark, GraduationCap, Layers, BookOpen, Link2, CalendarDays, ArrowRightCircle, UserCheck, Award, type LucideIcon } from 'lucide-react';
+import { Building2, Landmark, GraduationCap, Layers, BookOpen, Link2, CalendarDays, ArrowRightCircle, ArrowRightLeft, Clock, Users, UserCheck, Award, type LucideIcon } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 
 interface Item {
@@ -35,6 +35,8 @@ const GROUPS: Group[] = [
     items: [
       { href: '/academics/academic-years', label: 'Academic Years', icon: CalendarDays, desc: 'Session periods' },
       { href: '/academics/semesters', label: 'Semesters', icon: CalendarDays, desc: 'Terms within a year' },
+      { href: '/academics/shifts', label: 'Shifts', icon: Clock, desc: 'Morning, afternoon, evening' },
+      { href: '/academics/batches', label: 'Batches', icon: Users, desc: 'Intake groups per program' },
     ],
   },
   {
@@ -42,6 +44,7 @@ const GROUPS: Group[] = [
     items: [
       { href: '/academics/registration', label: 'Course Registration', icon: Link2, desc: 'Enroll & drop students' },
       { href: '/academics/semester-promotion', label: 'Semester Promotion', icon: ArrowRightCircle, desc: 'Move students to next semester' },
+      { href: '/academics/student-transfers', label: 'Student Transfers', icon: ArrowRightLeft, desc: 'Shift, batch & semester changes' },
       { href: '/academics/course-assignments', label: 'Course Assignments', icon: UserCheck, desc: 'Assign courses to lecturers' },
       { href: '/academics/graduation-audit', label: 'Graduation Audit', icon: Award, desc: 'Check eligibility' },
     ],

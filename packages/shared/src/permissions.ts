@@ -109,12 +109,9 @@ export const ROLE_PERMISSIONS: Record<RoleKey, readonly PermissionKey[]> = {
     Permission.MANAGE_RESULTS,
   ],
 
-  [RoleKey.STUDENT]: [
-    Permission.VIEW_OWN_RECORDS,
-    Permission.VIEW_STUDENT_RECORDS,
-    Permission.VIEW_ATTENDANCE,
-    Permission.VIEW_RESULTS,
-  ],
+  // Students are self-service only. The other record permissions open
+  // "any student by id" staff routes, so never grant them to this role.
+  [RoleKey.STUDENT]: [Permission.VIEW_OWN_RECORDS],
 
   [RoleKey.FACULTY_DEAN]: [
     Permission.VIEW_STUDENT_RECORDS,

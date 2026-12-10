@@ -3,7 +3,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Pencil, Trash2, RefreshCw } from 'lucide-react';
-import { api } from '@/lib/api';
 import {
   listEntity,
   createEntity,
@@ -26,37 +25,6 @@ function formatValue(v: unknown): string {
   if (typeof v === 'boolean') return v ? 'Yes' : 'No';
   if (typeof v === 'object') return '';
   return String(v);
-}
-
-function LecturerSelect({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  const { data, isLoading } = useQuery({
-    queryKey: ['lecturers-select'],
-    queryFn: async () => {
-      const res = await api<{ data: { id: string; firstName: string; lastName: string; email: string }[] }>(
-        '/api/v1/timetable/lecturers',
-      );
-      return res.data;
-    },
-  });
-  const lecturers = data ?? [];
-  return (
-    <select
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      disabled={isLoading}
-      className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-50"
-    >
-      <option value="">Select lecturer…</option>
-      {lecturers.map((l) => {
-        const name = `${l.firstName} ${l.lastName}`;
-        return (
-          <option key={l.id} value={name}>
-            {name}
-          </option>
-        );
-      })}
-    </select>
-  );
 }
 
 export function EntityCrud({
@@ -118,6 +86,13 @@ export function EntityCrud({
     return filterFn ? filterFn(source) : source;
   }, [data, filterFn]);
 
+  /** Show the linked record's name instead of its id. */
+  const cellValue = (column: string, value: unknown) => {
+    const from = meta?.fields.find((f) => f.name === column)?.optionsFrom;
+    const match = from ? refs.data?.[from]?.find((o) => o.id === value) : undefined;
+    return match ? match.label : formatValue(value);
+  };
+
   const startEdit = (row: Record<string, unknown>) => {
     const next: Record<string, unknown> = {};
     for (const f of meta?.fields ?? []) next[f.name] = row[f.name] ?? (f.type === 'boolean' ? false : '');
@@ -138,14 +113,6 @@ export function EntityCrud({
       onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
         setForm((p) => ({ ...p, [f.name]: e.target.value })),
     };
-    if (entity === 'courses' && f.name === 'lecturer') {
-      return (
-        <LecturerSelect
-          value={String(val ?? '')}
-          onChange={(v) => setForm((p) => ({ ...p, [f.name]: v }))}
-        />
-      );
-    }
     if (f.type === 'boolean') {
       return (
         <input
@@ -269,7 +236,7 @@ export function EntityCrud({
                 {rows.map((row) => (
                   <TableRow key={row.id as string}>
                     {columns.map((c) => (
-                      <TableCell key={c}>{formatValue(row[c])}</TableCell>
+                      <TableCell key={c}>{cellValue(c, row[c])}</TableCell>
                     ))}
                     <TableCell>
                       <div className="flex gap-1">

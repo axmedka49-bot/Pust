@@ -34,12 +34,31 @@ export class StudentPortalService {
     const profile = await this.profileFor(userId);
     const enrollments = await this.prisma.studentEnrollment.findMany({
       where: { studentProfileId: profile.id },
-      include: { course: true },
+      include: {
+        course: {
+          include: {
+            departmentInfo: { select: { name: true } },
+            courseAssignments: {
+              include: { lecturer: { select: { firstName: true, lastName: true } } },
+              orderBy: { semester: { startDate: 'desc' } },
+            },
+          },
+        },
+      },
       orderBy: { course: { code: 'asc' } },
     });
     return {
       studentId: profile.studentId,
-      courses: enrollments.map((e) => e.course),
+      courses: enrollments.map(({ course, semesterId }) => {
+        const { courseAssignments, departmentInfo, ...rest } = course;
+        const assigned =
+          courseAssignments.find((a) => a.semesterId === semesterId) ?? courseAssignments[0];
+        return {
+          ...rest,
+          department: departmentInfo?.name ?? course.department,
+          lecturer: assigned ? `${assigned.lecturer.firstName} ${assigned.lecturer.lastName}` : null,
+        };
+      }),
     };
   }
 

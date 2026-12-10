@@ -29,35 +29,35 @@ export class StudentPortalController {
   constructor(private readonly portal: StudentPortalService) {}
 
   @Get('courses')
-  @Permissions(Permission.VIEW_STUDENT_RECORDS)
+  @Permissions(Permission.VIEW_OWN_RECORDS)
   @ApiOperation({ summary: 'Courses the authenticated student is enrolled in' })
   courses(@CurrentUser('id') userId: string) {
     return this.portal.courses(userId);
   }
 
   @Get('attendance')
-  @Permissions(Permission.VIEW_STUDENT_RECORDS)
+  @Permissions(Permission.VIEW_OWN_RECORDS)
   @ApiOperation({ summary: 'Attendance records and per-course summaries' })
   attendance(@CurrentUser('id') userId: string) {
     return this.portal.attendance(userId);
   }
 
   @Get('assignments')
-  @Permissions(Permission.VIEW_STUDENT_RECORDS)
+  @Permissions(Permission.VIEW_OWN_RECORDS)
   @ApiOperation({ summary: 'Assignments and the student\'s submission status' })
   assignments(@CurrentUser('id') userId: string) {
     return this.portal.assignments(userId);
   }
 
   @Get('assignments/:id')
-  @Permissions(Permission.VIEW_STUDENT_RECORDS)
+  @Permissions(Permission.VIEW_OWN_RECORDS)
   @ApiOperation({ summary: 'A single assignment with its questions and the student\'s submission' })
   assignmentDetail(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('id') userId: string) {
     return this.portal.assignmentDetail(userId, id);
   }
 
   @Post('assignments/:id/submit')
-  @Permissions(Permission.VIEW_STUDENT_RECORDS)
+  @Permissions(Permission.VIEW_OWN_RECORDS)
   @UseInterceptors(
     FileInterceptor('file', {
       storage: diskStorage({
@@ -84,35 +84,35 @@ export class StudentPortalController {
   }
 
   @Get('results')
-  @Permissions(Permission.VIEW_STUDENT_RECORDS)
+  @Permissions(Permission.VIEW_OWN_RECORDS)
   @ApiOperation({ summary: 'Per-course results' })
   results(@CurrentUser('id') userId: string) {
     return this.portal.results(userId);
   }
 
   @Get('exam-marks')
-  @Permissions(Permission.VIEW_STUDENT_RECORDS)
+  @Permissions(Permission.VIEW_OWN_RECORDS)
   @ApiOperation({ summary: 'Released exam marks per course' })
   examMarks(@CurrentUser('id') userId: string) {
     return this.portal.examMarks(userId);
   }
 
   @Get('transcript')
-  @Permissions(Permission.VIEW_STUDENT_RECORDS)
+  @Permissions(Permission.VIEW_OWN_RECORDS)
   @ApiOperation({ summary: 'Transcript with computed GPA' })
   transcript(@CurrentUser('id') userId: string) {
     return this.portal.transcript(userId);
   }
 
   @Get('fees')
-  @Permissions(Permission.VIEW_STUDENT_RECORDS)
+  @Permissions(Permission.VIEW_OWN_RECORDS)
   @ApiOperation({ summary: 'Invoices, payments and outstanding balance' })
   fees(@CurrentUser('id') userId: string) {
     return this.portal.fees(userId);
   }
 
   @Get('payments/:paymentId/receipt')
-  @Permissions(Permission.VIEW_STUDENT_RECORDS)
+  @Permissions(Permission.VIEW_OWN_RECORDS)
   @ApiOperation({ summary: 'Download PDF receipt for a payment' })
   async paymentReceipt(
     @Param('paymentId', ParseUUIDPipe) paymentId: string,
@@ -126,14 +126,14 @@ export class StudentPortalController {
   }
 
   @Get('notifications')
-  @Permissions(Permission.VIEW_STUDENT_RECORDS)
+  @Permissions(Permission.VIEW_OWN_RECORDS)
   @ApiOperation({ summary: 'Notifications for the student' })
   notifications(@CurrentUser('id') userId: string) {
     return this.portal.notifications(userId);
   }
 
   @Patch('notifications/:id/read')
-  @Permissions(Permission.VIEW_STUDENT_RECORDS)
+  @Permissions(Permission.VIEW_OWN_RECORDS)
   @ApiOperation({ summary: 'Mark a notification as read' })
   markRead(
     @Param('id', ParseUUIDPipe) id: string,

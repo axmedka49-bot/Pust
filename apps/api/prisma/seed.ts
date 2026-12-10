@@ -215,6 +215,32 @@ async function seedTimetable() {
     { course: 'PHYS101', room: 'LH-101', day: 5, start: '14:00', end: '15:30' },
   ];
 
+  // Assign each demo course to the lecturer it names, for the active semester.
+  if (semester) {
+    const lecturers = await prisma.user.findMany({ where: { roles: { some: { key: 'LECTURER' } } } });
+    for (const course of courses) {
+      const match = lecturers.find((l) =>
+        nameTokens(`${l.firstName} ${l.lastName}`).some((t) => course.lecturer?.toLowerCase().includes(t)),
+      );
+      if (!match) continue;
+      const key = { courseId: course.id, lecturerId: match.id, semesterId: semester.id };
+      await prisma.courseAssignment.upsert({
+        where: { courseId_lecturerId_semesterId: key },
+        update: {},
+        create: key,
+      });
+    }
+  }
+
+  // Demo shifts
+  for (const s of [
+    { code: 'AM', name: 'Morning', startTime: '07:30', endTime: '12:30' },
+    { code: 'PM', name: 'Afternoon', startTime: '13:00', endTime: '17:30' },
+    { code: 'EVE', name: 'Evening', startTime: '18:00', endTime: '21:00' },
+  ]) {
+    await prisma.shift.upsert({ where: { code: s.code }, update: {}, create: s });
+  }
+
   const lecturer = await prisma.user.findFirst({ where: { roles: { some: { key: 'LECTURER' } } } });
   if (lecturer) {
     const tokens = nameTokens(`${lecturer.firstName} ${lecturer.lastName}`);

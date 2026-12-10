@@ -79,6 +79,8 @@ export class SemesterEnrollmentController {
     @Query('departmentId') departmentId?: string,
     @Query('facultyId') facultyId?: string,
     @Query('fromSemesterId') fromSemesterId?: string,
+    @Query('batchId') batchId?: string,
+    @Query('shiftId') shiftId?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
@@ -87,6 +89,8 @@ export class SemesterEnrollmentController {
       departmentId: departmentId || undefined,
       facultyId: facultyId || undefined,
       fromSemesterId: fromSemesterId || undefined,
+      batchId: batchId || undefined,
+      shiftId: shiftId || undefined,
       page: page ? Number(page) : undefined,
       limit: limit ? Number(limit) : undefined,
     });
@@ -103,6 +107,8 @@ export class SemesterEnrollmentController {
       departmentId?: string;
       facultyId?: string;
       incrementYear?: boolean;
+      batchId?: string;
+      shiftId?: string;
     },
     @CurrentUser('id') actorId?: string,
   ) {
@@ -114,6 +120,8 @@ export class SemesterEnrollmentController {
         departmentId: body.departmentId,
         facultyId: body.facultyId,
         incrementYear: body.incrementYear,
+        batchId: body.batchId,
+        shiftId: body.shiftId,
       },
       actorId,
     );

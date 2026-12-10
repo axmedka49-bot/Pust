@@ -14,13 +14,6 @@ import {
 } from './dto/lecturer-portal.dto';
 import { CreateAssignmentDto, UpdateAssignmentDto } from '../assignments/dto/assignments.dto';
 
-function nameTokens(fullName: string): string[] {
-  return fullName
-    .replace(/^(dr\.|mrs\.|mr\.|ms\.|prof\.)\s*/i, '')
-    .split(/\s+/)
-    .filter((t) => t.length > 1)
-    .map((t) => t.toLowerCase());
-}
 
 function toDateStr(d: Date): string {
   const y = d.getFullYear();
@@ -46,24 +39,16 @@ export class LecturerPortalService {
     return user;
   }
 
-  /** Courses the lecturer teaches: formal course assignments + timetable slots + the free-text lecturer name. */
+  /** Courses the lecturer teaches: course assignments + timetable slots. */
   async myCourseIds(userId: string): Promise<string[]> {
-    const user = await this.userFor(userId);
-    const [slotRows, assignedRows, nameCourses] = await Promise.all([
+    const [slotRows, assignedRows] = await Promise.all([
       this.prisma.timetableSlot.findMany({ where: { lecturerId: userId }, select: { courseId: true } }),
       this.prisma.courseAssignment.findMany({ where: { lecturerId: userId }, select: { courseId: true } }),
-      this.prisma.course.findMany({ where: { active: true, lecturer: { not: null } }, select: { id: true, lecturer: true } }),
     ]);
 
     const fromSlots = new Set(slotRows.map((s) => s.courseId).filter((c): c is string => Boolean(c)));
     const fromAssignments = new Set(assignedRows.map((a) => a.courseId));
-    const tokens = nameTokens(`${user.firstName} ${user.lastName}`);
-    const fromName = new Set(
-      nameCourses
-        .filter((c) => tokens.some((t) => c.lecturer?.toLowerCase().includes(t)))
-        .map((c) => c.id),
-    );
-    return [...new Set([...fromSlots, ...fromAssignments, ...fromName])];
+    return [...new Set([...fromSlots, ...fromAssignments])];
   }
 
   private async myCourse(userId: string, courseId: string) {

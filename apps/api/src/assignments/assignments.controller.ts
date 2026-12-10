@@ -155,7 +155,7 @@ export class AssignmentsController {
   }
 
   @Post('submit')
-  @Permissions(Permission.VIEW_STUDENT_RECORDS)
+  @Permissions(Permission.VIEW_OWN_RECORDS)
   @UseInterceptors(
     FileInterceptor('file', {
       storage: diskStorage({

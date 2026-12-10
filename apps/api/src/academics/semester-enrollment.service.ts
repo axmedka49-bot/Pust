@@ -118,6 +118,8 @@ export class SemesterEnrollmentService {
     departmentId?: string;
     facultyId?: string;
     fromSemesterId?: string;
+    batchId?: string;
+    shiftId?: string;
     page?: number;
     limit?: number;
   }) {
@@ -132,6 +134,8 @@ export class SemesterEnrollmentService {
     } else if (filters.facultyId) {
       where.academicProgram = { department: { facultyId: filters.facultyId } };
     }
+    if (filters.batchId) where.batchId = filters.batchId;
+    if (filters.shiftId) where.shiftId = filters.shiftId;
 
     const [total, students] = await this.prisma.$transaction([
       this.prisma.studentProfile.count({ where }),
@@ -180,7 +184,7 @@ export class SemesterEnrollmentService {
   async promote(
     fromSemesterId: string,
     toSemesterId: string,
-    options?: { programId?: string; departmentId?: string; facultyId?: string; incrementYear?: boolean },
+    options?: { programId?: string; departmentId?: string; facultyId?: string; batchId?: string; shiftId?: string; incrementYear?: boolean },
     actorId?: string,
   ) {
     const [fromSem, toSem] = await Promise.all([
@@ -199,6 +203,8 @@ export class SemesterEnrollmentService {
     } else if (options?.facultyId) {
       where.academicProgram = { department: { facultyId: options.facultyId } };
     }
+    if (options?.batchId) where.batchId = options.batchId;
+    if (options?.shiftId) where.shiftId = options.shiftId;
 
     const students = await this.prisma.studentProfile.findMany({
       where,

@@ -28,6 +28,30 @@ export interface EntityMeta {
 }
 
 const ENTITY_DEFS: Record<string, EntityMeta> = {
+  shifts: {
+    title: 'Shifts',
+    key: 'shifts',
+    labelField: 'name',
+    fields: [
+      { name: 'code', label: 'Code', type: 'text', required: true },
+      { name: 'name', label: 'Name', type: 'text', required: true },
+      { name: 'startTime', label: 'Start time', type: 'text' },
+      { name: 'endTime', label: 'End time', type: 'text' },
+      { name: 'active', label: 'Active', type: 'boolean' },
+    ],
+  },
+  batches: {
+    title: 'Batches',
+    key: 'batches',
+    labelField: 'name',
+    fields: [
+      { name: 'code', label: 'Code', type: 'text', required: true },
+      { name: 'name', label: 'Name', type: 'text', required: true },
+      { name: 'programId', label: 'Program', type: 'select', optionsFrom: 'programs', required: true },
+      { name: 'intakeYear', label: 'Intake year', type: 'text' },
+      { name: 'active', label: 'Active', type: 'boolean' },
+    ],
+  },
   faculties: {
     title: 'Faculties',
     key: 'faculties',
@@ -87,9 +111,6 @@ const ENTITY_DEFS: Record<string, EntityMeta> = {
       { name: 'courseCategoryId', label: 'Category', type: 'select', optionsFrom: 'categories' },
       { name: 'facultyId', label: 'Faculty', type: 'select', optionsFrom: 'faculties' },
       { name: 'departmentId', label: 'Department', type: 'select', optionsFrom: 'departments' },
-      { name: 'department', label: 'Department label', type: 'text' },
-      { name: 'lecturer', label: 'Lecturer', type: 'text' },
-      { name: 'semester', label: 'Semester label', type: 'text' },
       { name: 'active', label: 'Active', type: 'boolean' },
     ],
   },

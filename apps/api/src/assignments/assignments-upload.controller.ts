@@ -1,14 +1,16 @@
-import { BadRequestException, Controller, Get, Param, Post, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Controller, ForbiddenException, Get, Param, Post, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { diskStorage } from 'multer';
 import { Response } from 'express';
 import { createReadStream, existsSync } from 'fs';
-import { join } from 'path';
+import { basename, join } from 'path';
 import { Permission } from '@university-erp/shared';
 import { Permissions } from '../common/decorators/permissions.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { AssignmentsService } from './assignments.service';
+import { AccessControlService } from '../authorization/access-control.service';
+import { PrismaService } from '../prisma/prisma.service';
 
 export const UPLOADS_DIR = join(process.cwd(), 'uploads');
 
@@ -52,11 +54,28 @@ export class AssignmentUploadsController {
 @ApiBearerAuth()
 @Controller('assignments/uploads')
 export class AssignmentStreamController {
+  constructor(
+    private readonly accessControl: AccessControlService,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  /** Assignment staff may read any file; everyone else only their own submission. */
   @Get('stream/:filename')
-  @Permissions(Permission.VIEW_STUDENT_RECORDS)
   @ApiOperation({ summary: 'Stream an uploaded assignment file' })
-  stream(@Param('filename') filename: string, @Res() res: Response) {
-    const safe = filename.split('/').pop() ?? filename;
+  async stream(
+    @Param('filename') filename: string,
+    @CurrentUser('id') userId: string,
+    @Res() res: Response,
+  ) {
+    const safe = basename(filename);
+    const permissions = await this.accessControl.effectivePermissions(userId);
+    if (!permissions.includes(Permission.MANAGE_ASSIGNMENTS)) {
+      const own = await this.prisma.assignmentSubmission.findFirst({
+        where: { url: `/api/v1/assignments/uploads/stream/${safe}`, studentProfile: { userId } },
+        select: { id: true },
+      });
+      if (!own) throw new ForbiddenException('You do not have access to this file');
+    }
     const filePath = join(UPLOADS_DIR, safe);
     if (!existsSync(filePath)) throw new BadRequestException('File not found');
     res.setHeader('Content-Disposition', `attachment; filename="${safe}"`);
