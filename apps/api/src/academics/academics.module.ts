@@ -16,6 +16,8 @@ import { BatchesController } from './batches.controller';
 import { BatchesService } from './batches.service';
 import { CurriculumController, CourseRelationsController } from './curriculum.controller';
 import { CurriculumService } from './curriculum.service';
+import { SemesterRegistrationController } from './semester-registration.controller';
+import { SemesterRegistrationService } from './semester-registration.service';
 import { buildEntityControllers } from './entity.controller';
 import { AuditModule } from '../audit/audit.module';
 
@@ -51,8 +53,9 @@ const ENTITY_CONTROLLERS = buildEntityControllers(ENTITY_PATHS);
     BatchesController,
     CurriculumController,
     CourseRelationsController,
+    SemesterRegistrationController,
   ],
-  providers: [AcademicsService, AcademicOperationsService, SemesterTransitionsService, SemesterEnrollmentService, MovementsService, OverviewService, CalendarService, BatchesService, CurriculumService],
+  providers: [AcademicsService, AcademicOperationsService, SemesterTransitionsService, SemesterEnrollmentService, MovementsService, OverviewService, CalendarService, BatchesService, CurriculumService, SemesterRegistrationService],
   exports: [AcademicOperationsService, SemesterEnrollmentService],
 })
 export class AcademicsModule {}

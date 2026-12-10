@@ -471,7 +471,7 @@ model StudentEnrollment {
   enrolledAt       DateTime           @default(now())
 
   @@unique([studentProfileId, courseId])
-  @@map("student_enrollments")
+  @@map("student_course_registrations")
 }
 
 enum SemesterEnrollmentStatus {
@@ -488,6 +488,14 @@ model SemesterEnrollment {
   semester         Semester                 @relation(fields: [semesterId], references: [id], onDelete: Cascade)
   status           SemesterEnrollmentStatus @default(ENROLLED)
   termGpa          Float?
+  /// The student's position in the program (1 = first semester).
+  semesterNumber   Int?
+  /// Batch and section at the time of registration, kept as history.
+  batchName        String?
+  sectionName      String?
+  registeredBy     String?
+  /// Why financial clearance was waived, when it was.
+  overrideReason   String?
   enrolledAt       DateTime                 @default(now())
   withdrawnAt      DateTime?
   updatedAt        DateTime                 @updatedAt
@@ -496,7 +504,7 @@ model SemesterEnrollment {
   @@index([studentProfileId])
   @@index([semesterId])
   @@index([status])
-  @@map("semester_enrollments")
+  @@map("student_semester_registrations")
 }
 
 model AttendanceRecord {
@@ -1873,4 +1881,17 @@ model AcademicCalendarEvent {
   @@index([startDate])
   @@index([academicYearId])
   @@map("academic_calendar_events")
+}
+
+/// Single configurable row that decides who may register for a semester.
+model RegistrationPolicy {
+  id                        String   @id @default("default")
+  requireFinancialClearance Boolean  @default(true)
+  /// Overdue balance a student may still carry and be cleared.
+  allowedBalance            Float    @default(0)
+  enforceRegistrationWindow Boolean  @default(false)
+  requireBatch              Boolean  @default(false)
+  updatedAt                 DateTime @default(now()) @updatedAt
+
+  @@map("registration_policies")
 }

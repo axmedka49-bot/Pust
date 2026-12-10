@@ -44,6 +44,9 @@ export class AcademicOperationsService {
     const course = await this.prisma.course.findUnique({ where: { id: courseId } });
     if (!course) throw new NotFoundException('Course not found');
 
+    // Registering for a course in a semester requires being cleared for that semester.
+    if (semesterId) await this.semesterEnrollments.enroll(studentProfileId, semesterId, actorId);
+
     const registration = await this.prisma.studentEnrollment.upsert({
       where: { studentProfileId_courseId: { studentProfileId, courseId } },
       update: { status: 'REGISTERED', semesterId: semesterId ?? undefined },
@@ -54,9 +57,6 @@ export class AcademicOperationsService {
         semesterId: semesterId ?? undefined,
       },
     });
-    if (semesterId) {
-      await this.semesterEnrollments.enroll(studentProfileId, semesterId, actorId).catch(() => undefined);
-    }
     await this.audit.record({ userId: actorId, action: 'academic.enroll', entityType: 'StudentEnrollment', meta: { courseId } });
     return registration;
   }
@@ -94,7 +94,17 @@ export class AcademicOperationsService {
 
     let created = 0;
     let reactivated = 0;
+    let blocked = 0;
     for (const s of students) {
+      if (semesterId) {
+        try {
+          await this.semesterEnrollments.enroll(s.id, semesterId, actorId);
+        } catch (error) {
+          if (!(error instanceof BadRequestException)) throw error;
+          blocked += 1;
+          continue;
+        }
+      }
       for (const courseId of courseIds) {
         const existing = await this.prisma.studentEnrollment.findUnique({
           where: { studentProfileId_courseId: { studentProfileId: s.id, courseId } },
@@ -115,18 +125,15 @@ export class AcademicOperationsService {
           created += 1;
         }
       }
-      if (semesterId) {
-        await this.semesterEnrollments.enroll(s.id, semesterId, actorId).catch(() => undefined);
-      }
     }
 
     await this.audit.record({
       userId: actorId,
       action: 'academic.enroll.bulk',
       entityType: 'StudentEnrollment',
-      meta: { programId, courseIds, semesterId, students: students.length, created, reactivated },
+      meta: { programId, courseIds, semesterId, students: students.length, created, reactivated, blocked },
     });
-    return { students: students.length, courses: courseIds.length, created, reactivated };
+    return { students: students.length, courses: courseIds.length, created, reactivated, blocked };
   }
 
   // ------------------------------------------------------------ Graduation audit

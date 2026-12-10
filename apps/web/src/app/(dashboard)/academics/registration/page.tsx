@@ -26,6 +26,7 @@ interface RegistrationRow {
 interface BulkResult {
   students: number;
   courses: number;
+  blocked?: number;
   created: number;
   reactivated: number;
 }
@@ -273,7 +274,7 @@ export default function RegistrationPage() {
             ) : null}
             {lastResult ? (
               <span className="text-sm text-muted-foreground">
-                Done: {lastResult.created} new, {lastResult.reactivated} re-activated across {lastResult.students} students.
+                Done: {lastResult.created} new, {lastResult.reactivated} re-activated across {lastResult.students} students.{lastResult.blocked ? ` ${lastResult.blocked} skipped: not cleared to register for the semester.` : ''}
               </span>
             ) : null}
           </div>

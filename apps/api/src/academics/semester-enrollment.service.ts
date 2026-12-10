@@ -1,13 +1,15 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { SemesterRegistrationService } from './semester-registration.service';
 
 @Injectable()
 export class SemesterEnrollmentService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly registrations: SemesterRegistrationService,
   ) {}
 
   private async ensureRefs(studentProfileId: string, semesterId: string) {
@@ -19,21 +21,15 @@ export class SemesterEnrollmentService {
     if (!semester) throw new NotFoundException('Semester not found');
   }
 
+  /** Registers one student under the registration policy; a repeat call is harmless. */
   async enroll(studentProfileId: string, semesterId: string, actorId?: string) {
     await this.ensureRefs(studentProfileId, semesterId);
-    const record = await this.prisma.semesterEnrollment.upsert({
-      where: { studentProfileId_semesterId: { studentProfileId, semesterId } },
-      update: { status: 'ENROLLED', withdrawnAt: null },
-      create: { studentProfileId, semesterId, status: 'ENROLLED' },
-    });
-    await this.audit.record({
-      userId: actorId,
-      action: 'academic.semesterEnrollment.enroll',
-      entityType: 'SemesterEnrollment',
-      entityId: record.id,
-      meta: { studentProfileId, semesterId },
-    });
-    return record;
+    const key = { studentProfileId_semesterId: { studentProfileId, semesterId } };
+    const existing = await this.prisma.semesterEnrollment.findUnique({ where: key });
+    if (existing && existing.status !== 'WITHDRAWN') return existing;
+    const { failed } = await this.registrations.register(semesterId, [studentProfileId], {}, actorId);
+    if (failed.length) throw new BadRequestException(`${failed[0].studentId}: ${failed[0].reason}`);
+    return this.prisma.semesterEnrollment.findUniqueOrThrow({ where: key });
   }
 
   async withdraw(studentProfileId: string, semesterId: string, actorId?: string) {

@@ -95,6 +95,7 @@ function academicItems(can: (p: PermissionKey) => boolean): NavItem[] {
       title: 'Student Progression',
       icon: TrendingUp,
       children: [
+        link('Semester registration', '/academics/semester-registration'),
         link('Course registration', '/academics/registration'),
         link('Semester promotion', '/academics/semester-promotion'),
         link('Graduation audit', '/academics/graduation-audit'),
