@@ -468,8 +468,14 @@ model StudentEnrollment {
   class            String?
   status           RegistrationStatus @default(REGISTERED)
   enrolledAt       DateTime           @default(now())
+  attemptType      AttemptType        @default(REGULAR)
+  attemptNumber    Int                @default(1)
+  /// Set when an equivalent course is taken in place of the failed one.
+  replacesCourseId String?
+  invoiceId        String?            @unique
+  invoice          Invoice?           @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
 
-  @@unique([studentProfileId, courseId])
+  @@unique([studentProfileId, courseId, semesterId])
   @@map("student_course_registrations")
 }
 
@@ -668,8 +674,9 @@ model Invoice {
   semester         Semester?      @relation(fields: [semesterId], references: [id], onDelete: SetNull)
   createdAt        DateTime       @default(now())
 
-  payments Payment[]
-  tuition  Tuition?
+  courseRegistration StudentEnrollment?
+  payments           Payment[]
+  tuition            Tuition?
 
   @@index([studentProfileId])
   @@index([semesterId])
@@ -1880,6 +1887,11 @@ model RegistrationPolicy {
   allowedBalance            Float    @default(0)
   enforceRegistrationWindow Boolean  @default(false)
   requireBatch              Boolean  @default(false)
+  retakeFlatFee             Float    @default(0)
+  retakeFeePerCredit        Float    @default(0)
+  /// Attempts allowed per course, the first included; 0 means no limit.
+  maxCourseAttempts         Int      @default(3)
+  allowPassedRetake         Boolean  @default(false)
   updatedAt                 DateTime @default(now()) @updatedAt
 
   @@map("registration_policies")
@@ -1981,4 +1993,10 @@ model StudentProgression {
   @@unique([runId, registrationId])
   @@index([studentProfileId])
   @@map("student_progressions")
+}
+
+enum AttemptType {
+  REGULAR
+  CARRYOVER
+  RETAKE
 }

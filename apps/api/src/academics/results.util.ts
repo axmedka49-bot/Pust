@@ -49,6 +49,25 @@ export const earnedCredits = (results: Result[]) =>
 export const passedCourseIds = (results: Result[]) =>
   new Set(results.filter((r) => r.passed).map((r) => r.courseId));
 
+export type Equivalence = { courseId: string; equivalentId: string };
+
+/** The courses that count as passed, including their equivalents. */
+export function creditedCourseIds(results: Result[], equivalencies: Equivalence[]) {
+  const passed = passedCourseIds(results);
+  const credited = new Set(passed);
+  for (const e of equivalencies) {
+    if (passed.has(e.courseId)) credited.add(e.equivalentId);
+    if (passed.has(e.equivalentId)) credited.add(e.courseId);
+  }
+  return credited;
+}
+
+/** Courses failed and not since passed, in the course itself or an equivalent. */
+export function outstandingResults(results: Result[], equivalencies: Equivalence[]) {
+  const credited = creditedCourseIds(results, equivalencies);
+  return bestAttempts(results).filter((r) => !r.passed && !credited.has(r.courseId));
+}
+
 export async function gradeBands(prisma: PrismaService) {
   return prisma.gradeBand.findMany({ orderBy: { minScore: 'desc' } });
 }

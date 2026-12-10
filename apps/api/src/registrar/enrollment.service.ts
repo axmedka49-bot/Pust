@@ -8,6 +8,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { SemesterEnrollmentService } from '../academics/semester-enrollment.service';
 import { EnrollStudentDto } from './dto/registrar.dto';
+import { ALREADY_TAKEN, dropRegistrations, registerCourse } from '../academics/course-registration.util';
 
 @Injectable()
 export class EnrollmentService {
@@ -74,16 +75,13 @@ export class EnrollmentService {
     const course = await this.prisma.course.findUnique({ where: { id: dto.courseId } });
     if (!course) throw new NotFoundException('Course not found');
 
-    const enrollment = await this.prisma.studentEnrollment.upsert({
-      where: { studentProfileId_courseId: { studentProfileId: dto.studentProfileId, courseId: dto.courseId } },
-      update: { status: 'REGISTERED', semesterId: dto.semesterId ?? undefined },
-      create: {
-        studentProfileId: dto.studentProfileId,
-        courseId: dto.courseId,
-        status: 'REGISTERED',
-        semesterId: dto.semesterId ?? undefined,
-      },
-    });
+    const { state, record: enrollment } = await registerCourse(
+      this.prisma,
+      dto.studentProfileId,
+      dto.courseId,
+      dto.semesterId,
+    );
+    if (state === 'completed') throw new BadRequestException(ALREADY_TAKEN);
     if (dto.semesterId) {
       await this.semesterEnrollments.enroll(dto.studentProfileId, dto.semesterId, actorId).catch(() => undefined);
     }
@@ -101,10 +99,8 @@ export class EnrollmentService {
     const enrollment = await this.prisma.studentEnrollment.findUnique({ where: { id } });
     if (!enrollment) throw new NotFoundException('Enrollment not found');
     if (enrollment.status === 'DROPPED') throw new BadRequestException('Already dropped');
-    const dropped = await this.prisma.studentEnrollment.update({
-      where: { id },
-      data: { status: 'DROPPED' },
-    });
+    await this.prisma.$transaction((tx) => dropRegistrations(tx, { id }));
+    const dropped = await this.prisma.studentEnrollment.findUnique({ where: { id } });
     await this.audit.record({
       userId: actorId,
       action: 'registrar.enroll.drop',

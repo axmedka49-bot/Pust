@@ -481,8 +481,9 @@ export class AssignmentsService {
     if (!assignment) throw new NotFoundException('Assignment not found');
     if (!assignment.published) throw new BadRequestException('Assignment is not open for submission');
 
-    const enrolled = await this.prisma.studentEnrollment.findUnique({
-      where: { studentProfileId_courseId: { studentProfileId, courseId: assignment.courseId } },
+    const enrolled = await this.prisma.studentEnrollment.findFirst({
+      where: { studentProfileId, courseId: assignment.courseId, status: { not: 'DROPPED' } },
+      orderBy: { enrolledAt: 'desc' },
     });
     if (!enrolled) throw new BadRequestException('You are not enrolled in this course');
 

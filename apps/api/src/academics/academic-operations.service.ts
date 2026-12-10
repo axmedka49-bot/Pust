@@ -8,7 +8,8 @@ import { AuditService } from '../audit/audit.service';
 import { SemesterEnrollmentService } from './semester-enrollment.service';
 
 import { studentCurriculum } from './curriculum.util';
-import { earnedCredits, passedCourseIds, publishedResults } from './results.util';
+import { creditedCourseIds, earnedCredits, publishedResults } from './results.util';
+import { ALREADY_TAKEN, dropRegistrations, registerCourse } from './course-registration.util';
 
 @Injectable()
 export class AcademicOperationsService {
@@ -47,16 +48,8 @@ export class AcademicOperationsService {
     // Registering for a course in a semester requires being cleared for that semester.
     if (semesterId) await this.semesterEnrollments.enroll(studentProfileId, semesterId, actorId);
 
-    const registration = await this.prisma.studentEnrollment.upsert({
-      where: { studentProfileId_courseId: { studentProfileId, courseId } },
-      update: { status: 'REGISTERED', semesterId: semesterId ?? undefined },
-      create: {
-        studentProfileId,
-        courseId,
-        status: 'REGISTERED',
-        semesterId: semesterId ?? undefined,
-      },
-    });
+    const { state, record: registration } = await registerCourse(this.prisma, studentProfileId, courseId, semesterId);
+    if (state === 'completed') throw new BadRequestException(ALREADY_TAKEN);
     await this.audit.record({ userId: actorId, action: 'academic.enroll', entityType: 'StudentEnrollment', meta: { courseId } });
     return registration;
   }
@@ -65,10 +58,8 @@ export class AcademicOperationsService {
     const e = await this.prisma.studentEnrollment.findUnique({ where: { id: enrollmentId } });
     if (!e) throw new NotFoundException('Registration not found');
     if (e.status === 'DROPPED') throw new BadRequestException('Already dropped');
-    const dropped = await this.prisma.studentEnrollment.update({
-      where: { id: enrollmentId },
-      data: { status: 'DROPPED' },
-    });
+    await this.prisma.$transaction((tx) => dropRegistrations(tx, { id: enrollmentId }));
+    const dropped = await this.prisma.studentEnrollment.findUnique({ where: { id: enrollmentId } });
     await this.audit.record({ userId: actorId, action: 'academic.drop', entityType: 'StudentEnrollment', entityId: enrollmentId });
     return dropped;
   }
@@ -106,24 +97,9 @@ export class AcademicOperationsService {
         }
       }
       for (const courseId of courseIds) {
-        const existing = await this.prisma.studentEnrollment.findUnique({
-          where: { studentProfileId_courseId: { studentProfileId: s.id, courseId } },
-        });
-        if (existing) {
-          if (existing.status !== 'REGISTERED') {
-            await this.prisma.studentEnrollment.update({
-              where: { id: existing.id },
-              data: { status: 'REGISTERED', semesterId: semesterId ?? undefined },
-            });
-            reactivated += 1;
-          }
-          // Already REGISTERED → skip: a student can never be enrolled in the same course twice.
-        } else {
-          await this.prisma.studentEnrollment.create({
-            data: { studentProfileId: s.id, courseId, status: 'REGISTERED', semesterId: semesterId ?? undefined },
-          });
-          created += 1;
-        }
+        const { state } = await registerCourse(this.prisma, s.id, courseId, semesterId);
+        if (state === 'created') created += 1;
+        else if (state === 'reactivated') reactivated += 1;
       }
     }
 
@@ -145,7 +121,7 @@ export class AcademicOperationsService {
       : null;
 
     const results = await publishedResults(this.prisma, [student.id]);
-    const completed = passedCourseIds(results);
+    const completed = creditedCourseIds(results, await this.prisma.courseEquivalency.findMany());
     const enrolled = await this.prisma.studentEnrollment.count({ where: { studentProfileId: student.id, status: 'REGISTERED' } });
 
     let requiredCount = 0;

@@ -44,6 +44,8 @@ const studentInclude = {
 type Student = Prisma.StudentProfileGetPayload<{ include: typeof studentInclude }>;
 
 /** Registering students for a semester. Separate from batch membership. */
+import { closeGraded, dropRegistrations, registerCourse } from './course-registration.util';
+
 @Injectable()
 export class SemesterRegistrationService {
   constructor(
@@ -131,16 +133,18 @@ export class SemesterRegistrationService {
     if (!record) throw new NotFoundException('Registration not found');
     if (record.status !== 'ENROLLED') throw new BadRequestException('Only a current registration can be withdrawn');
 
-    await this.prisma.$transaction([
-      this.prisma.semesterEnrollment.update({
+    await this.prisma.$transaction(async (tx) => {
+      await tx.semesterEnrollment.update({
         where: { id },
         data: { status: 'WITHDRAWN', withdrawnAt: new Date() },
-      }),
-      this.prisma.studentEnrollment.updateMany({
-        where: { studentProfileId: record.studentProfileId, semesterId: record.semesterId, status: 'REGISTERED' },
-        data: { status: 'DROPPED' },
-      }),
-    ]);
+      });
+      await closeGraded(tx, record.studentProfileId);
+      await dropRegistrations(tx, {
+        studentProfileId: record.studentProfileId,
+        semesterId: record.semesterId,
+        status: 'REGISTERED',
+      });
+    });
     await this.audit.record({
       userId: actorId,
       action: 'academic.registration.withdraw',
@@ -221,21 +225,12 @@ export class SemesterRegistrationService {
       .filter((e) => e.required && e.semesterNumber === number)
       .map((e) => e.courseId);
     if (!wanted.length) return 0;
-    const existing = await tx.studentEnrollment.findMany({
-      where: { studentProfileId, courseId: { in: wanted } },
-    });
-    const dropped = existing.filter((e) => e.status === 'DROPPED').map((e) => e.id);
-    if (dropped.length) {
-      await tx.studentEnrollment.updateMany({
-        where: { id: { in: dropped } },
-        data: { status: 'REGISTERED', semesterId },
-      });
+    let added = 0;
+    for (const courseId of wanted) {
+      const { state } = await registerCourse(tx, studentProfileId, courseId, semesterId);
+      if (state === 'created' || state === 'reactivated') added++;
     }
-    const known = new Set(existing.map((e) => e.courseId));
-    const { count } = await tx.studentEnrollment.createMany({
-      data: wanted.filter((c) => !known.has(c)).map((courseId) => ({ studentProfileId, courseId, semesterId })),
-    });
-    return count + dropped.length;
+    return added;
   }
 
   /** Works out, for each student, the semester they would enter and what stands in the way. */

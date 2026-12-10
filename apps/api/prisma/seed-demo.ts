@@ -347,15 +347,13 @@ async function main() {
         const courseId = courseMap[c.code];
 
         // Course enrollment
-        await prisma.studentEnrollment.upsert({
-          where: { studentProfileId_courseId: { studentProfileId: profile.id, courseId } },
-          update: { semesterId: semId, semester: semDef.name, status: isPast ? RegistrationStatus.COMPLETED : RegistrationStatus.REGISTERED },
-          create: {
+        if (!(await prisma.studentEnrollment.findFirst({ where: { studentProfileId: profile.id, courseId } }))) {
+          await prisma.studentEnrollment.create({ data: {
             studentProfileId: profile.id, courseId,
             semester: semDef.name, semesterId: semId,
             status: isPast ? RegistrationStatus.COMPLETED : RegistrationStatus.REGISTERED,
-          },
-        });
+          } });
+        }
 
         // ────── Attendance (8 sessions per course)
         const attendanceDates: Date[] = [];

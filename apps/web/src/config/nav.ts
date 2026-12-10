@@ -98,6 +98,7 @@ function academicItems(can: (p: PermissionKey) => boolean): NavItem[] {
         link('Semester registration', '/academics/semester-registration'),
         link('Course registration', '/academics/registration'),
         link('Semester progression', '/academics/progression'),
+        link('Carryover and retakes', '/academics/carryover'),
         link('Grading and rules', '/academics/grading'),
         link('Graduation audit', '/academics/graduation-audit'),
       ],

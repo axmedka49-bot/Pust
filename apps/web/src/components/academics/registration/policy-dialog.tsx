@@ -12,6 +12,10 @@ const FIELDS: Field[] = [
   { name: 'allowedBalance', label: 'Overdue balance still allowed', type: 'number' },
   { name: 'enforceRegistrationWindow', label: 'Only within registration dates', type: 'boolean' },
   { name: 'requireBatch', label: 'Student must be in a batch', type: 'boolean' },
+  { name: 'retakeFlatFee', label: 'Retake fee per course', type: 'number' },
+  { name: 'retakeFeePerCredit', label: 'Retake fee per credit (added to the above)', type: 'number' },
+  { name: 'maxCourseAttempts', label: 'Attempts allowed per course (0 = no limit)', type: 'number' },
+  { name: 'allowPassedRetake', label: 'Allow retaking passed courses', type: 'boolean' },
 ];
 const URL = '/api/v1/academics/semester-registrations/policy';
 
@@ -27,6 +31,10 @@ export function PolicyDialog({ open, onClose }: { open: boolean; onClose: () => 
           allowedBalance: Number(v.allowedBalance) || 0,
           enforceRegistrationWindow: v.enforceRegistrationWindow,
           requireBatch: v.requireBatch,
+          retakeFlatFee: Number(v.retakeFlatFee) || 0,
+          retakeFeePerCredit: Number(v.retakeFeePerCredit) || 0,
+          maxCourseAttempts: Number(v.maxCourseAttempts) || 0,
+          allowPassedRetake: v.allowPassedRetake,
         },
       }),
     onSuccess: () => {

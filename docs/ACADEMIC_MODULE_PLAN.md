@@ -1,6 +1,6 @@
 # Academic Management Module: analysis and development plan
 
-Status: **approved; phases 1–7 built** (end-to-end tested through the API), phases 8–12 to do. Last updated 10 December 2026.
+Status: **approved; phases 1–8 built** (end-to-end tested through the API), phases 9–12 to do. Last updated 10 December 2026.
 
 ## 1. What exists today
 
@@ -41,7 +41,7 @@ Existing identities are reused: `users` (students, lecturers, staff), `student_p
 | `student_enrollments` (current) | rename to `student_course_registrations` | it is course registration today |
 | `student_enrollments` (new) | new | a student's program, batch, section and curriculum history |
 | `semester_enrollments` | rename to `student_semester_registrations` | extend with level, section, clearance, type |
-| `student_course_attempts` | new | one row per attempt; failed attempts are never overwritten |
+| `student_course_registrations` | extended | one row per attempt (type, number, fee invoice); failed attempts are never overwritten |
 | `program_curriculums`, `curriculum_courses` | new, replaces `program_courses` | versioned; level, semester, order, credits |
 | `course_prerequisites`, `course_equivalencies` | new | |
 | `progression_policies`, `student_progressions`, `progression_runs` | new | configurable rules, outcomes, approval, execution report |

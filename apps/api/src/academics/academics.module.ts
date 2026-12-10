@@ -20,6 +20,8 @@ import { SemesterRegistrationController } from './semester-registration.controll
 import { SemesterRegistrationService } from './semester-registration.service';
 import { ProgressionController, GradingController } from './progression.controller';
 import { ProgressionService } from './progression.service';
+import { CarryoverController } from './carryover.controller';
+import { CarryoverService } from './carryover.service';
 import { buildEntityControllers } from './entity.controller';
 import { AuditModule } from '../audit/audit.module';
 
@@ -58,8 +60,9 @@ const ENTITY_CONTROLLERS = buildEntityControllers(ENTITY_PATHS);
     SemesterRegistrationController,
     ProgressionController,
     GradingController,
+    CarryoverController,
   ],
-  providers: [AcademicsService, AcademicOperationsService, SemesterTransitionsService, SemesterEnrollmentService, MovementsService, OverviewService, CalendarService, BatchesService, CurriculumService, SemesterRegistrationService, ProgressionService],
+  providers: [AcademicsService, AcademicOperationsService, SemesterTransitionsService, SemesterEnrollmentService, MovementsService, OverviewService, CalendarService, BatchesService, CurriculumService, SemesterRegistrationService, ProgressionService, CarryoverService],
   exports: [AcademicOperationsService, SemesterEnrollmentService],
 })
 export class AcademicsModule {}

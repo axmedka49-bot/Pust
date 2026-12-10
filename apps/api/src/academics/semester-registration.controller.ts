@@ -5,6 +5,7 @@ import {
   ArrayNotEmpty,
   IsArray,
   IsBoolean,
+  IsInt,
   IsNotEmpty,
   IsNumber,
   IsOptional,
@@ -73,6 +74,10 @@ class PolicyDto {
   @IsOptional() @IsNumber() @Min(0) allowedBalance?: number;
   @IsOptional() @IsBoolean() enforceRegistrationWindow?: boolean;
   @IsOptional() @IsBoolean() requireBatch?: boolean;
+  @IsOptional() @IsNumber() @Min(0) retakeFlatFee?: number;
+  @IsOptional() @IsNumber() @Min(0) retakeFeePerCredit?: number;
+  @IsOptional() @IsInt() @Min(0) maxCourseAttempts?: number;
+  @IsOptional() @IsBoolean() allowPassedRetake?: boolean;
 }
 
 @ApiTags('academics/semester-registrations')

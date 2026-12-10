@@ -5,6 +5,7 @@ import { AuditService } from '../audit/audit.service';
 import { AssignBatchDto, ChangeShiftDto, MoveSemesterDto } from './movements.dto';
 
 const PAGE_SIZE = 20;
+import { closeGraded, dropRegistrations } from './course-registration.util';
 
 @Injectable()
 export class MovementsService {
@@ -273,12 +274,16 @@ export class MovementsService {
           },
         }),
       ),
-      this.prisma.studentEnrollment.updateMany({
-        where: { studentProfileId: { in: moving }, semesterId: fromSemesterId, status: 'REGISTERED' },
-        data: { status: 'DROPPED' },
-      }),
       this.record(MovementType.SEMESTER, moving.map((id) => [id, from.name]), to.name, dto.reason, actorId),
     ]);
+    await this.prisma.$transaction(async (tx) => {
+      for (const studentProfileId of moving) await closeGraded(tx, studentProfileId);
+      await dropRegistrations(tx, {
+        studentProfileId: { in: moving },
+        semesterId: fromSemesterId,
+        status: 'REGISTERED',
+      });
+    });
     return this.done('semester', to.id, moving.length, students.length, actorId);
   }
 

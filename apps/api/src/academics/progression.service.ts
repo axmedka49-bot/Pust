@@ -3,7 +3,7 @@ import { Prisma, ProgressionOutcome, ProgressionPolicy, ProgressionRunStatus } f
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { SemesterRegistrationService } from './semester-registration.service';
-import { bestAttempts, gpa, publishedResults, Result } from './results.util';
+import { bestAttempts, gpa, outstandingResults, publishedResults } from './results.util';
 
 export interface RunScope {
   facultyId?: string;
@@ -389,7 +389,7 @@ export class ProgressionService {
       const term = own.filter((r) => r.semesterId === registration.semesterId);
       const taken = courses.filter((c) => c.studentProfileId === id && c.semesterId === registration.semesterId);
       const missing = taken.filter((c) => !term.some((r) => r.courseId === c.courseId)).map((c) => c.course.code);
-      const failed = this.outstanding(own, equivalencies);
+      const failed = outstandingResults(own, equivalencies).map((r) => r.course.code);
       const semesterGpa = gpa(term);
       const cgpa = gpa(bestAttempts(own));
       const creditsEarned = term.reduce((n, r) => n + (r.passed ? r.credits : 0), 0);
@@ -432,18 +432,6 @@ export class ProgressionService {
         decision: outcome,
       };
     });
-  }
-
-  /** Codes of courses failed and not since passed, in the course itself or an equivalent. */
-  private outstanding(results: Result[], equivalencies: { courseId: string; equivalentId: string }[]) {
-    const passed = new Set(results.filter((r) => r.passed).map((r) => r.courseId));
-    for (const e of equivalencies) {
-      if (passed.has(e.courseId)) passed.add(e.equivalentId);
-      else if (passed.has(e.equivalentId)) passed.add(e.courseId);
-    }
-    return bestAttempts(results)
-      .filter((r) => !r.passed && !passed.has(r.courseId))
-      .map((r) => r.course.code);
   }
 
   private async describe(scope: RunScope) {

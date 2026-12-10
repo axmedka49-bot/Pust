@@ -34,7 +34,7 @@ export class StudentPortalService {
   async courses(userId: string) {
     const profile = await this.profileFor(userId);
     const enrollments = await this.prisma.studentEnrollment.findMany({
-      where: { studentProfileId: profile.id },
+      where: { studentProfileId: profile.id, status: { not: 'DROPPED' } },
       include: {
         course: {
           include: {
@@ -46,11 +46,13 @@ export class StudentPortalService {
           },
         },
       },
-      orderBy: { course: { code: 'asc' } },
+      orderBy: [{ course: { code: 'asc' } }, { enrolledAt: 'desc' }],
     });
+    // A repeated course has one row per attempt; list it once, as its latest.
+    const latest = enrollments.filter((e, i) => e.courseId !== enrollments[i - 1]?.courseId);
     return {
       studentId: profile.studentId,
-      courses: enrollments.map(({ course, semesterId }) => {
+      courses: latest.map(({ course, semesterId }) => {
         const { courseAssignments, departmentInfo, ...rest } = course;
         const assigned =
           courseAssignments.find((a) => a.semesterId === semesterId) ?? courseAssignments[0];
@@ -103,7 +105,7 @@ export class StudentPortalService {
   async assignments(userId: string) {
     const profile = await this.profileFor(userId);
     const enrollments = await this.prisma.studentEnrollment.findMany({
-      where: { studentProfileId: profile.id },
+      where: { studentProfileId: profile.id, status: { not: 'DROPPED' } },
       include: { course: true },
     });
     const courseIds = enrollments.map((e) => e.courseId);
@@ -141,7 +143,7 @@ export class StudentPortalService {
   async assignmentDetail(userId: string, assignmentId: string) {
     const profile = await this.profileFor(userId);
     const enrollments = await this.prisma.studentEnrollment.findMany({
-      where: { studentProfileId: profile.id },
+      where: { studentProfileId: profile.id, status: { not: 'DROPPED' } },
       select: { courseId: true, class: true, semesterId: true },
     });
     const assignment = await this.prisma.assignment.findUnique({
@@ -213,8 +215,9 @@ export class StudentPortalService {
     });
     if (!assignment) throw new NotFoundException('Assignment not found');
 
-    const enrolled = await this.prisma.studentEnrollment.findUnique({
-      where: { studentProfileId_courseId: { studentProfileId: profile.id, courseId: assignment.courseId } },
+    const enrolled = await this.prisma.studentEnrollment.findFirst({
+      where: { studentProfileId: profile.id, courseId: assignment.courseId, status: { not: 'DROPPED' } },
+      orderBy: { enrolledAt: 'desc' },
     });
     if (!enrolled) throw new NotFoundException('Not enrolled in this course');
     if (assignment.class && enrolled.class && assignment.class !== enrolled.class) {

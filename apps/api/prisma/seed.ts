@@ -588,16 +588,14 @@ async function seedAcademicData(marie: UserWithId, alice: UserWithId, bob: UserW
   for (const [sid, spec] of Object.entries(enrollSpec)) {
     const p = await prisma.studentProfile.findUniqueOrThrow({ where: { studentId: sid } });
     for (const code of spec.classes) {
-      await prisma.studentEnrollment.upsert({
-        where: { studentProfileId_courseId: { studentProfileId: p.id, courseId: courses.get(code)! } },
-        update: { class: spec.class },
-        create: {
+      if (!(await prisma.studentEnrollment.findFirst({ where: { studentProfileId: p.id, courseId: courses.get(code)! } }))) {
+        await prisma.studentEnrollment.create({ data: {
           studentProfileId: p.id,
           courseId: courses.get(code)!,
           semester: terms[1],
           class: spec.class,
-        },
-      });
+        } });
+      }
     }
   }
 
