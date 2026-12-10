@@ -207,14 +207,17 @@ export class StudentsService {
 
     // A batch belongs to one program, so changing program means leaving the batch.
     let leftBatch: string | undefined;
+    let programChanged = false;
     if (programId !== undefined) {
       const current = await this.prisma.studentProfile.findUnique({ where: { id }, include: { batch: true } });
+      programChanged = current?.programId !== programId;
       if (current?.batch && current.batch.programId !== programId) leftBatch = current.batch.name;
     }
 
     const updated = await this.prisma.studentProfile.update({
       where: { id },
       data: {
+        ...(programChanged && { curriculumId: null }),
         ...(leftBatch && {
           batchId: null,
           sectionId: null,

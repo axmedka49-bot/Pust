@@ -28,6 +28,8 @@ export interface ResourceDef {
   filters?: string[];
   /** Cross-field rules, run on the merged record before it is written. */
   validate?: (data: Row, prisma: PrismaService, id?: string) => Promise<void>;
+  /** Runs after a successful create or update. */
+  after?: (record: Row, prisma: PrismaService) => Promise<unknown>;
   /** Returns why the record must be kept, if anything depends on it. */
   inUse?: (id: string, prisma: PrismaService) => Promise<string | null>;
 }
@@ -42,6 +44,7 @@ const reqRef: FieldSpec = { type: 'id', required: true };
 const person = { select: { id: true, firstName: true, lastName: true } };
 
 const PROGRAM_LEVELS = ['CERTIFICATE', 'DIPLOMA', 'BACHELORS', 'MASTERS', 'DOCTORATE'] as const;
+const COURSE_TYPES = ['THEORY', 'PRACTICAL', 'THEORY_PRACTICAL'] as const;
 const EVENT_TYPES = ['REGISTRATION', 'LECTURES', 'EXAMINATION', 'HOLIDAY', 'RESULTS', 'GRADUATION', 'OTHER'] as const;
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
@@ -144,6 +147,40 @@ async function validateBatch(data: Row, prisma: PrismaService, id?: string) {
   }
 }
 
+async function validateBatchCurriculum(data: Row, prisma: PrismaService, id?: string) {
+  const current = id ? await prisma.batch.findUnique({ where: { id } }) : null;
+  if (data.curriculumId) {
+    const curriculum = await prisma.programCurriculum.findUnique({ where: { id: data.curriculumId } });
+    if (!curriculum || curriculum.programId !== data.programId) {
+      throw new BadRequestException('The curriculum belongs to a different program');
+    }
+    if (curriculum.status !== 'PUBLISHED' && current?.curriculumId !== curriculum.id) {
+      throw new BadRequestException('Only a published curriculum can be given to a batch');
+    }
+  }
+  if (id && current?.curriculumId && current.curriculumId !== data.curriculumId) {
+    const following = await prisma.studentProfile.count({
+      where: { batchId: id, curriculumId: current.curriculumId },
+    });
+    if (following) {
+      throw new BadRequestException(`${following} students already follow the batch's current curriculum`);
+    }
+  }
+}
+
+async function validateCurriculum(data: Row, prisma: PrismaService, id?: string) {
+  const program = await prisma.program.findUnique({ where: { id: data.programId } });
+  if (!program) throw new BadRequestException('Program not found');
+  if (!id) return;
+  const current = await prisma.programCurriculum.findUnique({ where: { id } });
+  if (current?.status !== 'DRAFT') {
+    throw new BadRequestException('Only a draft curriculum can be edited. Create a new version instead');
+  }
+  if (current.programId !== data.programId) {
+    throw new BadRequestException('A curriculum cannot move to another program');
+  }
+}
+
 async function validateSection(data: Row, prisma: PrismaService, id?: string) {
   const batch = await prisma.batch.findUnique({ where: { id: data.batchId } });
   if (!batch) throw new BadRequestException('Batch not found');
@@ -211,7 +248,8 @@ export const RESOURCES: Record<string, ResourceDef> = {
     filters: ['departmentId', 'level', 'active'],
     inUse: async (id, prisma) =>
       blockedBy(await prisma.studentProfile.count({ where: { programId: id } }), 'students') ??
-      blockedBy(await prisma.batch.count({ where: { programId: id } }), 'batches'),
+      blockedBy(await prisma.batch.count({ where: { programId: id } }), 'batches') ??
+      blockedBy(await prisma.programCurriculum.count({ where: { programId: id } }), 'curricula'),
   },
   'academic-levels': {
     model: 'academicLevel',
@@ -305,6 +343,7 @@ export const RESOURCES: Record<string, ResourceDef> = {
       programId: reqRef,
       admissionYearId: reqRef,
       startingSemesterId: ref,
+      curriculumId: ref,
       expectedGraduationYear: { type: 'int', min: 1900, max: 2200, nullable: true },
       capacity: { type: 'int', min: 1, max: 100000, nullable: true },
       description: str,
@@ -313,12 +352,24 @@ export const RESOURCES: Record<string, ResourceDef> = {
       program: true,
       admissionYear: true,
       startingSemester: true,
+      curriculum: { select: { id: true, name: true } },
       _count: { select: { students: true, sections: true } },
     },
     search: ['name', 'code'],
     sort: ['name', 'code', 'createdAt'],
     filters: ['programId', 'admissionYearId', 'status'],
-    validate: validateBatch,
+    validate: async (data, prisma, id) => {
+      await validateBatch(data, prisma, id);
+      await validateBatchCurriculum(data, prisma, id);
+    },
+    // Members who have no curriculum yet take the batch's.
+    after: async (batch, prisma) => {
+      if (!batch.curriculumId) return;
+      await prisma.studentProfile.updateMany({
+        where: { batchId: batch.id, curriculumId: null },
+        data: { curriculumId: batch.curriculumId },
+      });
+    },
     inUse: async (id, prisma) =>
       blockedBy(await prisma.studentProfile.count({ where: { batchId: id } }), 'students'),
   },
@@ -349,6 +400,9 @@ export const RESOURCES: Record<string, ResourceDef> = {
       code: reqStr,
       title: reqStr,
       credits: { type: 'int', min: 0, max: 60 },
+      type: { type: { oneOf: COURSE_TYPES } },
+      level: { type: 'int', min: 1, max: 20, nullable: true },
+      description: str,
       courseCategoryId: ref,
       facultyId: ref,
       departmentId: ref,
@@ -357,16 +411,42 @@ export const RESOURCES: Record<string, ResourceDef> = {
     include: { faculty: true, departmentInfo: true, courseCategory: true },
     search: ['title', 'code'],
     sort: ['code', 'title', 'credits'],
-    filters: ['departmentId', 'facultyId', 'courseCategoryId', 'active'],
+    filters: ['departmentId', 'facultyId', 'courseCategoryId', 'type', 'active'],
+    // Deleting a course would cascade into academic history, so any use blocks it.
+    inUse: async (id, prisma) => {
+      const where = { where: { courseId: id } };
+      return (
+        blockedBy(await prisma.curriculumCourse.count(where), 'curriculum entries') ??
+        blockedBy(await prisma.coursePrerequisite.count({ where: { prerequisiteId: id } }), 'courses requiring it') ??
+        blockedBy(await prisma.studentEnrollment.count(where), 'student registrations') ??
+        blockedBy(await prisma.courseResult.count(where), 'results') ??
+        blockedBy(await prisma.assessmentGrade.count(where), 'grades') ??
+        blockedBy(await prisma.exam.count(where), 'exams') ??
+        blockedBy(await prisma.assignment.count(where), 'assignments') ??
+        blockedBy(await prisma.attendanceRecord.count(where), 'attendance records')
+      );
+    },
   },
-  'program-courses': {
-    model: 'programCourse',
-    label: 'Program course',
-    fields: { programId: reqRef, courseId: reqRef, year: { type: 'int', min: 1, max: 12 }, required: bool },
-    include: { program: true, course: true },
-    search: ['program.name', 'course.title', 'course.code'],
-    sort: ['year'],
-    filters: ['programId', 'courseId'],
+  curricula: {
+    model: 'programCurriculum',
+    label: 'Curriculum',
+    // Status is changed only through publish / archive.
+    fields: { programId: reqRef, name: reqStr, effectiveYearId: ref, notes: str },
+    include: {
+      program: { select: { id: true, code: true, name: true } },
+      effectiveYear: { select: { name: true } },
+      _count: { select: { courses: true, batches: true } },
+    },
+    search: ['name', 'program.name'],
+    sort: ['createdAt', 'name'],
+    sortDesc: true,
+    filters: ['programId', 'status'],
+    validate: validateCurriculum,
+    inUse: async (id, prisma) => {
+      const current = await prisma.programCurriculum.findUnique({ where: { id } });
+      if (current && current.status !== 'DRAFT') return 'only drafts can be deleted. Archive it instead';
+      return blockedBy(await prisma.batch.count({ where: { curriculumId: id } }), 'batches');
+    },
   },
   'course-assignments': {
     model: 'courseAssignment',

@@ -49,6 +49,8 @@ export interface EntityMeta {
   description: string;
   /** Property used when records of this type are offered as options. */
   labelField?: string;
+  /** Overrides labelField when the label needs more than one property. */
+  optionLabel?: (row: Row) => string;
   fields: Field[];
   columns: Column[];
   filters?: Filter[];
@@ -57,6 +59,7 @@ export interface EntityMeta {
 }
 
 const DEGREES = ['CERTIFICATE', 'DIPLOMA', 'BACHELORS', 'MASTERS', 'DOCTORATE'];
+const COURSE_TYPES = ['THEORY', 'PRACTICAL', 'THEORY_PRACTICAL'];
 const EVENT_TYPES = ['REGISTRATION', 'LECTURES', 'EXAMINATION', 'HOLIDAY', 'RESULTS', 'GRADUATION', 'OTHER'];
 
 export const humanize = (value: string) =>
@@ -310,6 +313,7 @@ const ENTITIES: Record<string, EntityMeta> = {
       { name: 'programId', label: 'Program', type: 'select', optionsFrom: 'programs', required: true },
       { name: 'admissionYearId', label: 'Admission year', type: 'select', optionsFrom: 'academic-years', required: true },
       { name: 'startingSemesterId', label: 'Starting semester', type: 'select', optionsFrom: 'semesters' },
+      { name: 'curriculumId', label: 'Curriculum', type: 'select', optionsFrom: 'curricula' },
       { name: 'expectedGraduationYear', label: 'Expected graduation year', type: 'number' },
       { name: 'capacity', label: 'Maximum students', type: 'number' },
       description,
@@ -354,6 +358,7 @@ const ENTITIES: Record<string, EntityMeta> = {
   courses: {
     title: 'Courses',
     singular: 'Course',
+    hasDetail: true,
     description: 'The course catalogue. Lecturers are set under Course assignments.',
     labelField: 'title',
     fields: [
@@ -363,12 +368,16 @@ const ENTITIES: Record<string, EntityMeta> = {
       { name: 'courseCategoryId', label: 'Category', type: 'select', optionsFrom: 'categories' },
       { name: 'facultyId', label: 'Faculty', type: 'select', optionsFrom: 'faculties' },
       { name: 'departmentId', label: 'Department', type: 'select', optionsFrom: 'departments' },
+      { name: 'type', label: 'Course type', type: 'select', options: COURSE_TYPES, initial: 'THEORY' },
+      { name: 'level', label: 'Academic level (year)', type: 'number' },
+      description,
       active,
     ],
     columns: [
       codeColumn,
       { label: 'Title', value: (r) => r.title, sort: 'title' },
       { label: 'Credits', value: (r) => r.credits, sort: 'credits' },
+      { label: 'Type', value: (r) => (r.type ? humanize(r.type) : null) },
       { label: 'Department', value: (r) => r.departmentInfo?.name },
       { label: 'Category', value: (r) => r.courseCategory?.name },
       activeColumn,
@@ -379,23 +388,30 @@ const ENTITIES: Record<string, EntityMeta> = {
       activeFilter,
     ],
   },
-  'program-courses': {
-    title: 'Program courses',
-    singular: 'Program course',
-    description: 'Courses that belong to each program, by year.',
+  curricula: {
+    title: 'Curricula',
+    singular: 'Curriculum',
+    description: 'Versioned study plans. Open one to place its courses by semester and publish it.',
+    hasDetail: true,
     fields: [
       { name: 'programId', label: 'Program', type: 'select', optionsFrom: 'programs', required: true },
-      { name: 'courseId', label: 'Course', type: 'select', optionsFrom: 'courses', required: true },
-      { name: 'year', label: 'Year', type: 'number', initial: 1 },
-      { name: 'required', label: 'Compulsory', type: 'boolean', initial: true },
+      { name: 'name', label: 'Version name', type: 'text', required: true },
+      { name: 'effectiveYearId', label: 'Effective from', type: 'select', optionsFrom: 'academic-years' },
+      { name: 'notes', label: 'Notes', type: 'textarea' },
     ],
+    optionLabel: (r) => `${r.program?.code} · ${r.name}`,
     columns: [
       { label: 'Program', value: (r) => r.program?.name },
-      { label: 'Course', value: (r) => (r.course ? `${r.course.code} ${r.course.title}` : null) },
-      { label: 'Year', value: (r) => r.year, sort: 'year' },
-      { label: 'Type', value: (r) => (r.required ? 'Compulsory' : 'Elective') },
+      { label: 'Version', value: (r) => r.name, sort: 'name' },
+      { label: 'Effective from', value: (r) => r.effectiveYear?.name },
+      { label: 'Courses', value: (r) => r._count?.courses },
+      { label: 'Batches', value: (r) => r._count?.batches },
+      { label: 'Status', value: (r) => humanize(r.status), badge: true },
     ],
-    filters: [{ name: 'programId', label: 'Program', optionsFrom: 'programs' }],
+    filters: [
+      { name: 'programId', label: 'Program', optionsFrom: 'programs' },
+      { name: 'status', label: 'Status', options: ['DRAFT', 'PUBLISHED', 'ARCHIVED'] },
+    ],
   },
 };
 
@@ -406,9 +422,10 @@ export function entityMeta(key: string): EntityMeta | undefined {
 /** Records of a resource as {id, label} options. */
 export async function assetList(path: string): Promise<{ id: string; label: string }[]> {
   if (path === 'staff') return api('/api/v1/academics/staff');
-  const res = await listEntity<Row>(path);
-  const field = entityMeta(path)?.labelField ?? 'name';
-  return res.data.map((r) => ({ id: r.id as string, label: String(r[field] ?? r.id) }));
+  const rows = await listAll(path);
+  const meta = entityMeta(path);
+  const field = meta?.labelField ?? 'name';
+  return rows.map((r) => ({ id: r.id as string, label: meta?.optionLabel?.(r) ?? String(r[field] ?? r.id) }));
 }
 
 export function listEntity<T = Row>(path: string, params: Record<string, string | number> = {}) {

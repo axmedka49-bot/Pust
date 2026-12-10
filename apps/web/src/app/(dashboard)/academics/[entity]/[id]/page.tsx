@@ -13,6 +13,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { EmptyState, ErrorState, LoadingState } from '@/components/data/states';
 import { StatTile } from '@/components/data/stat-tile';
 import { BatchView } from '@/components/academics/batch/batch-view';
+import { CourseView } from '@/components/academics/curriculum/course-view';
+import { CurriculumView } from '@/components/academics/curriculum/curriculum-view';
 
 interface Detail {
   title: string;
@@ -79,7 +81,10 @@ function ProgramLevels({ programId, selected }: { programId: string; selected: s
 export default function AcademicsDetailPage({ params }: { params: Promise<{ entity: string; id: string }> }) {
   const { entity, id } = use(params);
   if (!entityMeta(entity)?.hasDetail) notFound();
-  return entity === 'batches' ? <BatchView id={id} /> : <DetailView entity={entity} id={id} />;
+  if (entity === 'batches') return <BatchView id={id} />;
+  if (entity === 'courses') return <CourseView key={id} id={id} />;
+  if (entity === 'curricula') return <CurriculumView key={id} id={id} />;
+  return <DetailView entity={entity} id={id} />;
 }
 
 function DetailView({ entity, id }: { entity: string; id: string }) {

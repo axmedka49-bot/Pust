@@ -218,7 +218,7 @@ export class OverviewService {
           orderBy: { name: 'asc' },
           include: { admissionYear: true, _count: { select: { students: true } } },
         },
-        programCourses: { orderBy: { year: 'asc' }, include: { course: true } },
+        curricula: { orderBy: { createdAt: 'desc' }, include: { _count: { select: { courses: true, batches: true } } } },
         academicLevels: { select: { levelId: true } },
         _count: { select: { studentProfiles: true } },
       },
@@ -230,7 +230,7 @@ export class OverviewService {
       stats: [
         { label: 'Students', value: program._count.studentProfiles },
         { label: 'Batches', value: program.batches.length },
-        { label: 'Courses', value: program.programCourses.length },
+        { label: 'Curricula', value: program.curricula.length },
         { label: 'Credits required', value: program.creditRequirement },
       ],
       facts: [
@@ -251,10 +251,11 @@ export class OverviewService {
           })),
         },
         {
-          title: 'Courses',
-          columns: ['Year', 'Code', 'Title', 'Credits', 'Type'],
-          rows: program.programCourses.map((pc) => ({
-            cells: [pc.year, pc.course.code, pc.course.title, pc.course.credits, pc.required ? 'Compulsory' : 'Elective'],
+          title: 'Curricula',
+          columns: ['Status', 'Version', 'Courses', 'Batches'],
+          rows: program.curricula.map((c) => ({
+            href: `/academics/curricula/${c.id}`,
+            cells: [c.status.charAt(0) + c.status.slice(1).toLowerCase(), c.name, c._count.courses, c._count.batches],
           })),
         },
       ],

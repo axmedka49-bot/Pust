@@ -87,7 +87,7 @@ function academicItems(can: (p: PermissionKey) => boolean): NavItem[] {
       children: [
         link('Courses', '/academics/courses'),
         link('Course categories', '/academics/categories'),
-        link('Program courses', '/academics/program-courses'),
+        link('Curricula', '/academics/curricula'),
         link('Course assignments', '/academics/course-assignments'),
       ],
     },

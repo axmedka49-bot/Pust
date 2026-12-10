@@ -40,6 +40,7 @@ export function gradeFromScore(score: number): { grade: string; points: number }
   const entry = hit ?? GRADE_SCALE[GRADE_SCALE.length - 1];
   return { grade: entry.letter, points: entry.points };
 }
+import { programCourses, studentCurriculum } from '../academics/curriculum.util';
 
 @Injectable()
 export class ExamsService {
@@ -380,12 +381,7 @@ let entered = 0;
   }
 
   async reviewCourses(programId: string) {
-    const links = await this.prisma.programCourse.findMany({
-      where: { programId },
-      include: { course: { select: { id: true, code: true, title: true, credits: true } } },
-      orderBy: { course: { code: 'asc' } },
-    });
-    return links.map((l) => l.course);
+    return programCourses(this.prisma, programId);
   }
 
   async reviewCourse(courseId: string, programId?: string) {
@@ -542,7 +538,7 @@ let entered = 0;
     let tookCredit = 0;
     let requiredTaken = 0;
     if (program?.programId) {
-      const pc = await this.prisma.programCourse.findMany({ where: { programId: program.programId } });
+      const pc = await studentCurriculum(this.prisma, studentProfileId);
       const courseIds = pc.map((c) => c.courseId);
       const taken = await this.prisma.assessmentGrade.count({ where: { studentProfileId, courseId: { in: courseIds }, status: GradeStatus.PUBLISHED } });
       requirementTotal = pc.length;

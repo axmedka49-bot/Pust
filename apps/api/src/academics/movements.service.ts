@@ -115,6 +115,13 @@ export class MovementsService {
         where: { id: { in: joining.map((s) => s.id) } },
         data: { batchId: batch.id, programId: batch.programId, sectionId: null },
       });
+      // A student who already follows a curriculum keeps it, whatever batch they join.
+      if (batch.curriculumId) {
+        await tx.studentProfile.updateMany({
+          where: { id: { in: joining.map((s) => s.id) }, curriculumId: null },
+          data: { curriculumId: batch.curriculumId },
+        });
+      }
       if (section) {
         await tx.studentProfile.updateMany({
           where: { id: { in: placing.map((s) => s.id) } },

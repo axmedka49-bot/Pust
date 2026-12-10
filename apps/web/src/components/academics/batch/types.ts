@@ -33,6 +33,7 @@ export interface BatchDetail {
   program: { id: string; name: string; department: { name: string; faculty: { name: string } } };
   admissionYear: { name: string } | null;
   startingSemester: { name: string } | null;
+  curriculum: { id: string; name: string } | null;
   sections: Section[];
   students: number;
   unsectioned: number;

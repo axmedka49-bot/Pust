@@ -21,6 +21,7 @@ function toDateStr(d: Date): string {
   const day = `${d.getDate()}`.padStart(2, '0');
   return `${y}-${m}-${day}`;
 }
+import { programCourses } from '../academics/curriculum.util';
 
 @Injectable()
 export class LecturerPortalService {
@@ -673,36 +674,26 @@ export class LecturerPortalService {
   /** Programs that feature at least one course the lecturer teaches. */
   async gradeEntryPrograms(userId: string) {
     const courseIds = await this.myCourseIds(userId);
-    const links = await this.prisma.programCourse.findMany({
-      where: { courseId: { in: courseIds } },
-      include: { program: { select: { id: true, code: true, name: true } } },
-      orderBy: { program: { name: 'asc' } },
+    const programs = await this.prisma.program.findMany({
+      where: { curricula: { some: { status: { not: 'DRAFT' }, courses: { some: { courseId: { in: courseIds } } } } } },
+      select: { id: true, code: true, name: true },
+      orderBy: { name: 'asc' },
     });
-    const seen = new Set<string>();
-    return {
-      programs: links.filter((l) => !seen.has(l.program.id) && seen.add(l.program.id)).map((l) => l.program),
-    };
+    return { programs };
   }
 
   /** Courses of a given program that the lecturer teaches. */
   async gradeEntryProgramCourses(programId: string, userId: string) {
     const courseIds = await this.myCourseIds(userId);
-    const links = await this.prisma.programCourse.findMany({
-      where: { programId, courseId: { in: courseIds } },
-      include: { course: { select: { id: true, code: true, title: true, credits: true } } },
-      orderBy: { course: { code: 'asc' } },
-    });
-    return { courses: links.map((l) => l.course) };
+    return { courses: await programCourses(this.prisma, programId, courseIds) };
   }
 
   async findOrCreateExamForProgram(query: { templateId: string; programId: string; courseId: string }, userId: string) {
     const template = await this.prisma.examTemplate.findUnique({ where: { id: query.templateId } });
     if (!template) throw new NotFoundException('Exam template not found');
     const course = await this.myCourse(userId, query.courseId);
-    const link = await this.prisma.programCourse.findUnique({
-      where: { programId_courseId: { programId: query.programId, courseId: query.courseId } },
-    });
-    if (!link) throw new BadRequestException('Course is not part of the selected program');
+    const links = await programCourses(this.prisma, query.programId, [query.courseId]);
+    if (!links.length) throw new BadRequestException('Course is not part of the selected program');
     const program = await this.prisma.program.findUnique({
       where: { id: query.programId },
       select: { id: true, code: true, name: true },

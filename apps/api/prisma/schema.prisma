@@ -123,13 +123,13 @@ model User {
   createdAt        DateTime   @default(now())
   updatedAt        DateTime   @updatedAt
 
-  roles          Role[]
-  auditLogs      AuditLog[]
-  studentProfile StudentProfile?
-  employee       Employee?
-  availabilities LecturerAvailability[]
-  timetableSlots TimetableSlot[]
-  sentMessages   Message[]              @relation("sentMessages")
+  roles             Role[]
+  auditLogs         AuditLog[]
+  studentProfile    StudentProfile?
+  employee          Employee?
+  availabilities    LecturerAvailability[]
+  timetableSlots    TimetableSlot[]
+  sentMessages      Message[]              @relation("sentMessages")
   courseAssignments CourseAssignment[]
   deanOf            Faculty[]              @relation("facultyDean")
   headOf            Department[]           @relation("departmentHead")
@@ -177,13 +177,15 @@ model StudentProfile {
   enrollmentDate DateTime?
   currentGpa     Float?
 
-  batchId   String?
-  batch     Batch?            @relation(fields: [batchId], references: [id], onDelete: SetNull)
-  sectionId String?
-  section   BatchSection?     @relation(fields: [sectionId], references: [id], onDelete: SetNull)
-  shiftId   String?
-  shift     Shift?            @relation(fields: [shiftId], references: [id], onDelete: SetNull)
-  movements StudentMovement[]
+  batchId      String?
+  batch        Batch?             @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  curriculumId String?
+  curriculum   ProgramCurriculum? @relation(fields: [curriculumId], references: [id], onDelete: Restrict)
+  sectionId    String?
+  section      BatchSection?      @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+  shiftId      String?
+  shift        Shift?             @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+  movements    StudentMovement[]
 
   programId       String?
   academicProgram Program? @relation(fields: [programId], references: [id], onDelete: SetNull)
@@ -203,16 +205,16 @@ model StudentProfile {
   application         AdmissionApplication?
   enrollments         StudentEnrollment[]
   semesterEnrollments SemesterEnrollment[]
-  attendance    AttendanceRecord[]
-  submissions   AssignmentSubmission[]
-  results       CourseResult[]
-  examMarks     ExamMark[]
-  grades        AssessmentGrade[]
-  invoices      Invoice[]
-  tuitions      Tuition[]
-  awards        StudentAward[]
-  notifications StudentNotification[]
-  messages      Message[]
+  attendance          AttendanceRecord[]
+  submissions         AssignmentSubmission[]
+  results             CourseResult[]
+  examMarks           ExamMark[]
+  grades              AssessmentGrade[]
+  invoices            Invoice[]
+  tuitions            Tuition[]
+  awards              StudentAward[]
+  notifications       StudentNotification[]
+  messages            Message[]
 
   @@index([studentId])
   @@index([status])
@@ -402,15 +404,18 @@ enum NotificationType {
 }
 
 model Course {
-  id         String   @id @default(uuid())
-  code       String   @unique
-  title      String
-  credits    Int      @default(3)
-  department String?
-  lecturer   String?
-  semester   String?
-  active     Boolean  @default(true)
-  createdAt  DateTime @default(now())
+  id          String     @id @default(uuid())
+  code        String     @unique
+  title       String
+  credits     Int        @default(3)
+  description String?
+  type        CourseType @default(THEORY)
+  level       Int?
+  department  String?
+  lecturer    String?
+  semester    String?
+  active      Boolean    @default(true)
+  createdAt   DateTime   @default(now())
 
   courseCategoryId String?
   courseCategory   CourseCategory? @relation(fields: [courseCategoryId], references: [id], onDelete: SetNull)
@@ -419,14 +424,18 @@ model Course {
   departmentId     String?
   departmentInfo   Department?     @relation(fields: [departmentId], references: [id], onDelete: SetNull)
 
-  enrollments    StudentEnrollment[]
-  assignments    Assignment[]
-  attendance     AttendanceRecord[]
-  results        CourseResult[]
-  programCourses ProgramCourse[]
-  timetableSlots TimetableSlot[]
-  exams          Exam[]
-  grades         AssessmentGrade[]
+  enrollments       StudentEnrollment[]
+  assignments       Assignment[]
+  attendance        AttendanceRecord[]
+  results           CourseResult[]
+  curriculumEntries CurriculumCourse[]
+  prerequisites     CoursePrerequisite[] @relation("courseNeeds")
+  requiredBy        CoursePrerequisite[] @relation("courseNeededBy")
+  equivalences      CourseEquivalency[]  @relation("equivalentFrom")
+  equivalentOf      CourseEquivalency[]  @relation("equivalentTo")
+  timetableSlots    TimetableSlot[]
+  exams             Exam[]
+  grades            AssessmentGrade[]
   courseAssignments CourseAssignment[]
 
   @@index([code])
@@ -590,13 +599,13 @@ model AssignmentSubmission {
 }
 
 model AssignmentQuestion {
-  id           String            @id @default(uuid())
+  id           String     @id @default(uuid())
   assignmentId String
-  assignment   Assignment        @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  assignment   Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
   prompt       String
-  points       Int               @default(1)
-  order        Int               @default(0)
-  createdAt    DateTime          @default(now())
+  points       Int        @default(1)
+  order        Int        @default(0)
+  createdAt    DateTime   @default(now())
 
   options AssignmentQuestionOption[]
   answers AssignmentAnswer[]
@@ -620,16 +629,16 @@ model AssignmentQuestionOption {
 }
 
 model AssignmentAnswer {
-  id           String               @id @default(uuid())
+  id           String                    @id @default(uuid())
   submissionId String
-  submission   AssignmentSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  submission   AssignmentSubmission      @relation(fields: [submissionId], references: [id], onDelete: Cascade)
   questionId   String
-  question     AssignmentQuestion   @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  question     AssignmentQuestion        @relation(fields: [questionId], references: [id], onDelete: Cascade)
   optionId     String?
   option       AssignmentQuestionOption? @relation(fields: [optionId], references: [id], onDelete: SetNull)
   textAnswer   String?
-  isCorrect    Boolean              @default(false)
-  createdAt    DateTime             @default(now())
+  isCorrect    Boolean                   @default(false)
+  createdAt    DateTime                  @default(now())
 
   @@unique([submissionId, questionId])
   @@index([questionId])
@@ -902,10 +911,10 @@ model Expense {
 }
 
 model Employee {
-  id             String        @id @default(uuid())
-  employeeId     String        @unique
-  userId         String?       @unique
-  user           User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  id             String         @id @default(uuid())
+  employeeId     String         @unique
+  userId         String?        @unique
+  user           User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
   firstName      String
   lastName       String
   email          String?
@@ -913,8 +922,8 @@ model Employee {
   designation    String?
   department     String?
   campusId       String?
-  campus         Campus?       @relation(fields: [campusId], references: [id], onDelete: SetNull)
-  baseSalary     Float         @default(0)
+  campus         Campus?        @relation(fields: [campusId], references: [id], onDelete: SetNull)
+  baseSalary     Float          @default(0)
   bankName       String?
   bankAccount    String?
   bankBranch     String?
@@ -923,17 +932,17 @@ model Employee {
   nationalId     String?
   gender         StudentGender?
   managerId      String?
-  manager        Employee?     @relation("EmployeeManager", fields: [managerId], references: [id], onDelete: SetNull)
-  active         Boolean       @default(true)
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
+  manager        Employee?      @relation("EmployeeManager", fields: [managerId], references: [id], onDelete: SetNull)
+  active         Boolean        @default(true)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
 
-  payrollItems        PayrollItem[]
-  contracts           Contract[]
-  leaveRequests       LeaveRequest[]
-  leaveBalances       LeaveBalance[]
-  performanceReviews  PerformanceReview[]
-  subordinates        Employee[] @relation("EmployeeManager")
+  payrollItems       PayrollItem[]
+  contracts          Contract[]
+  leaveRequests      LeaveRequest[]
+  leaveBalances      LeaveBalance[]
+  performanceReviews PerformanceReview[]
+  subordinates       Employee[]          @relation("EmployeeManager")
 
   @@index([employeeId])
   @@index([campusId])
@@ -1083,10 +1092,10 @@ model Contract {
 }
 
 model LeaveRequest {
-  id             String     @id @default(uuid())
+  id             String      @id @default(uuid())
   employeeId     String
-  employee       Employee   @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  type           LeaveType  @default(ANNUAL)
+  employee       Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  type           LeaveType   @default(ANNUAL)
   startDate      DateTime
   endDate        DateTime
   days           Float
@@ -1095,8 +1104,8 @@ model LeaveRequest {
   approvedBy     String?
   approvedAt     DateTime?
   rejectedReason String?
-  createdAt      DateTime   @default(now())
-  updatedAt      DateTime   @updatedAt
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
 
   @@index([employeeId])
   @@index([status])
@@ -1140,20 +1149,20 @@ model PerformanceReview {
 }
 
 model JobPosting {
-  id           String      @id @default(uuid())
+  id           String    @id @default(uuid())
   title        String
   department   String?
   location     String?
-  type         JobType     @default(FULL_TIME)
+  type         JobType   @default(FULL_TIME)
   description  String?
   requirements String?
   salaryMin    Float?
   salaryMax    Float?
   deadline     DateTime?
-  status       JobStatus   @default(DRAFT)
+  status       JobStatus @default(DRAFT)
   postedBy     String?
-  createdAt    DateTime    @default(now())
-  updatedAt    DateTime    @updatedAt
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   applications JobApplication[]
 
@@ -1162,9 +1171,9 @@ model JobPosting {
 }
 
 model JobApplication {
-  id            String           @id @default(uuid())
+  id            String            @id @default(uuid())
   jobPostingId  String
-  jobPosting    JobPosting       @relation(fields: [jobPostingId], references: [id], onDelete: Cascade)
+  jobPosting    JobPosting        @relation(fields: [jobPostingId], references: [id], onDelete: Cascade)
   applicantName String
   email         String
   phone         String?
@@ -1172,8 +1181,8 @@ model JobApplication {
   coverLetter   String?
   status        ApplicationStatus @default(PENDING)
   notes         String?
-  createdAt     DateTime         @default(now())
-  updatedAt     DateTime         @updatedAt
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
 
   @@index([jobPostingId])
   @@index([status])
@@ -1286,24 +1295,24 @@ model Department {
 }
 
 model Program {
-  id                String       @id @default(uuid())
-  code              String       @unique
-  name              String
-  departmentId      String
-  department        Department   @relation(fields: [departmentId], references: [id], onDelete: Restrict)
-  level             ProgramLevel @default(BACHELORS)
-  durationYears     Int          @default(4)
-  creditRequirement Int          @default(120)
-  totalSemesters        Int      @default(8)
+  id                    String       @id @default(uuid())
+  code                  String       @unique
+  name                  String
+  departmentId          String
+  department            Department   @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  level                 ProgramLevel @default(BACHELORS)
+  durationYears         Int          @default(4)
+  creditRequirement     Int          @default(120)
+  totalSemesters        Int          @default(8)
   description           String?
   admissionRequirements String?
-  active            Boolean      @default(true)
-  createdAt         DateTime     @default(now())
-  updatedAt         DateTime     @default(now()) @updatedAt
+  active                Boolean      @default(true)
+  createdAt             DateTime     @default(now())
+  updatedAt             DateTime     @default(now()) @updatedAt
 
-  academicLevels  ProgramAcademicLevel[]
+  academicLevels ProgramAcademicLevel[]
 
-  programCourses  ProgramCourse[]
+  curricula       ProgramCurriculum[]
   studentProfiles StudentProfile[]
   applications    AdmissionApplication[]
   feeStructures   FeeStructure[]
@@ -1352,16 +1361,17 @@ enum CalendarEventType {
 }
 
 model AcademicYear {
-  id        String   @id @default(uuid())
-  name      String   @unique
+  id        String             @id @default(uuid())
+  name      String             @unique
   startDate DateTime
   endDate   DateTime
   isCurrent Boolean            @default(false)
   status    AcademicYearStatus @default(PLANNED)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @default(now()) @updatedAt
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @default(now()) @updatedAt
 
-  batches Batch[]
+  batches   Batch[]
+  curricula ProgramCurriculum[]
   semesters Semester[]
   events    AcademicCalendarEvent[]
 
@@ -1387,34 +1397,96 @@ model Semester {
   isActive             Boolean        @default(false)
   createdAt            DateTime       @default(now())
 
-  startingBatches Batch[] @relation("batchStartingSemester")
-  studentEnrollments StudentEnrollment[]
+  startingBatches     Batch[]                 @relation("batchStartingSemester")
+  studentEnrollments  StudentEnrollment[]
   semesterEnrollments SemesterEnrollment[]
-  timetableSlots     TimetableSlot[]
-  exams              Exam[]
-  grades             AssessmentGrade[]
-  assignments        Assignment[]
-  tuitions           Tuition[]
-  invoices           Invoice[]
-  courseAssignments  CourseAssignment[]
-  events             AcademicCalendarEvent[]
+  timetableSlots      TimetableSlot[]
+  exams               Exam[]
+  grades              AssessmentGrade[]
+  assignments         Assignment[]
+  tuitions            Tuition[]
+  invoices            Invoice[]
+  courseAssignments   CourseAssignment[]
+  events              AcademicCalendarEvent[]
 
   @@unique([academicYearId, number])
   @@index([code])
   @@map("semesters")
 }
 
-model ProgramCourse {
-  id        String  @id @default(uuid())
-  programId String
-  program   Program @relation(fields: [programId], references: [id], onDelete: Cascade)
-  courseId  String
-  course    Course  @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  year      Int     @default(1)
-  required  Boolean @default(true)
+enum CurriculumStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
 
-  @@unique([programId, courseId])
-  @@map("program_courses")
+enum CourseType {
+  THEORY
+  PRACTICAL
+  THEORY_PRACTICAL
+}
+
+/// A version of a program's study plan. Only drafts may be edited.
+model ProgramCurriculum {
+  id              String           @id @default(uuid())
+  programId       String
+  program         Program          @relation(fields: [programId], references: [id], onDelete: Restrict)
+  name            String
+  status          CurriculumStatus @default(DRAFT)
+  effectiveYearId String?
+  effectiveYear   AcademicYear?    @relation(fields: [effectiveYearId], references: [id], onDelete: Restrict)
+  notes           String?
+  publishedAt     DateTime?
+  publishedBy     String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @default(now()) @updatedAt
+
+  courses  CurriculumCourse[]
+  batches  Batch[]
+  students StudentProfile[]
+
+  @@unique([programId, name])
+  @@map("program_curriculums")
+}
+
+model CurriculumCourse {
+  id             String            @id @default(uuid())
+  curriculumId   String
+  curriculum     ProgramCurriculum @relation(fields: [curriculumId], references: [id], onDelete: Cascade)
+  courseId       String
+  course         Course            @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  semesterNumber Int
+  position       Int               @default(0)
+  required       Boolean           @default(true)
+  createdAt      DateTime          @default(now())
+
+  @@unique([curriculumId, courseId])
+  @@index([courseId])
+  @@map("curriculum_courses")
+}
+
+model CoursePrerequisite {
+  courseId       String
+  course         Course @relation("courseNeeds", fields: [courseId], references: [id], onDelete: Cascade)
+  prerequisiteId String
+  prerequisite   Course @relation("courseNeededBy", fields: [prerequisiteId], references: [id], onDelete: Restrict)
+
+  @@id([courseId, prerequisiteId])
+  @@index([prerequisiteId])
+  @@map("course_prerequisites")
+}
+
+/// Stored once per pair; equivalence applies in both directions.
+model CourseEquivalency {
+  courseId     String
+  course       Course  @relation("equivalentFrom", fields: [courseId], references: [id], onDelete: Cascade)
+  equivalentId String
+  equivalent   Course  @relation("equivalentTo", fields: [equivalentId], references: [id], onDelete: Cascade)
+  note         String?
+
+  @@id([courseId, equivalentId])
+  @@index([equivalentId])
+  @@map("course_equivalencies")
 }
 
 model AdmissionApplication {
@@ -1537,13 +1609,13 @@ enum ExamType {
 /// Standard exam types configured once by admin, used by every faculty and
 /// course (Final, Midterm, Practical, CAT, Attendance) with a maximum score.
 model ExamTemplate {
-  id          String    @id @default(uuid())
-  type        ExamType  @unique
+  id          String   @id @default(uuid())
+  type        ExamType @unique
   label       String
   description String?
-  maxMarks    Int       @default(100)
-  weightPct   Float?    @default(0)
-  active      Boolean   @default(true)
+  maxMarks    Int      @default(100)
+  weightPct   Float?   @default(0)
+  active      Boolean  @default(true)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1689,21 +1761,23 @@ enum BatchStatus {
 }
 
 model Batch {
-  id                     String        @id @default(uuid())
-  code                   String        @unique
+  id                     String             @id @default(uuid())
+  code                   String             @unique
   name                   String
   programId              String
-  program                Program       @relation(fields: [programId], references: [id], onDelete: Restrict)
+  program                Program            @relation(fields: [programId], references: [id], onDelete: Restrict)
   admissionYearId        String?
-  admissionYear          AcademicYear? @relation(fields: [admissionYearId], references: [id], onDelete: Restrict)
+  admissionYear          AcademicYear?      @relation(fields: [admissionYearId], references: [id], onDelete: Restrict)
   startingSemesterId     String?
-  startingSemester       Semester?     @relation("batchStartingSemester", fields: [startingSemesterId], references: [id], onDelete: Restrict)
+  startingSemester       Semester?          @relation("batchStartingSemester", fields: [startingSemesterId], references: [id], onDelete: Restrict)
+  curriculumId           String?
+  curriculum             ProgramCurriculum? @relation(fields: [curriculumId], references: [id], onDelete: Restrict)
   expectedGraduationYear Int?
   capacity               Int?
   description            String?
-  status                 BatchStatus   @default(PLANNED)
-  createdAt              DateTime      @default(now())
-  updatedAt              DateTime      @default(now()) @updatedAt
+  status                 BatchStatus        @default(PLANNED)
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @default(now()) @updatedAt
 
   students StudentProfile[]
   sections BatchSection[]

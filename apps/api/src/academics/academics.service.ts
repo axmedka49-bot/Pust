@@ -75,6 +75,7 @@ export class AcademicsService {
     const data = this.parse(def, body, true);
     await def.validate?.(data, this.prisma);
     const record = await this.guard(def, () => delegate.create({ data }));
+    await def.after?.(record, this.prisma);
     await this.trace(def, 'create', record.id, actorId);
     return record;
   }
@@ -88,6 +89,7 @@ export class AcademicsService {
       await def.validate({ ...current, ...data }, this.prisma, id);
     }
     const record = await this.guard(def, () => delegate.update({ where: { id }, data }));
+    await def.after?.(record, this.prisma);
     await this.trace(def, 'update', id, actorId);
     return record;
   }

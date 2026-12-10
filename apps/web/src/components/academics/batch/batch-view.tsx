@@ -130,6 +130,7 @@ export function BatchView({ id }: { id: string }) {
             ['Program', b.program.name],
             ['Admission year', b.admissionYear?.name],
             ['Starting semester', b.startingSemester?.name],
+            ['Curriculum', b.curriculum?.name],
             ['Expected graduation', b.expectedGraduationYear],
             ['Description', b.description],
           ]}

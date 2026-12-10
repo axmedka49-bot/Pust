@@ -13,6 +13,7 @@
  * Run:  npx ts-node prisma/seed-demo.ts
  */
 import { PrismaClient } from '@prisma/client';
+import { seedCurriculumCourse } from './seed-curriculum';
 import * as bcrypt from 'bcryptjs';
 import {
   AttendanceStatus,
@@ -221,11 +222,7 @@ async function main() {
     courseMap[c.code] = row.id;
     // Link to programs
     for (const pi of c.programs) {
-      await prisma.programCourse.upsert({
-        where: { programId_courseId: { programId: programIds[pi], courseId: row.id } },
-        update: {},
-        create: { programId: programIds[pi], courseId: row.id, required: true, year: c.year },
-      });
+      await seedCurriculumCourse(prisma, programIds[pi], row.id, c.year);
     }
   }
   console.log(`  Courses: ${COURSES.length}`);

@@ -23,6 +23,7 @@ export class BatchesService {
         program: { include: { department: { include: { faculty: true } } } },
         admissionYear: true,
         startingSemester: true,
+        curriculum: { select: { id: true, name: true } },
         sections: { orderBy: { name: 'asc' }, include: { _count: { select: { students: true } } } },
       },
     });

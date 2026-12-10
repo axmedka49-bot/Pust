@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client';
+import { seedCurriculumCourse } from './seed-curriculum';
 import * as bcrypt from 'bcryptjs';
 import {
   DocumentCategory,
@@ -509,11 +510,7 @@ async function seedAcademicManagement(marie: UserWithId, alice: UserWithId, bob:
   // Curriculum for BSc Computer Science
   const csCourses = await prisma.course.findMany({ where: { code: { in: ['CS101', 'CS210', 'MATH101'] } } });
   for (const c of csCourses) {
-    await prisma.programCourse.upsert({
-      where: { programId_courseId: { programId: csProgram.id, courseId: c.id } },
-      update: { required: true, year: 1 },
-      create: { programId: csProgram.id, courseId: c.id, required: true, year: 1 },
-    });
+    await seedCurriculumCourse(prisma, csProgram.id, c.id, 1);
   }
 
   // Academic year + semester

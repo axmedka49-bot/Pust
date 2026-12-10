@@ -8,6 +8,7 @@ import { AuditService } from '../audit/audit.service';
 import { SemesterEnrollmentService } from './semester-enrollment.service';
 
 const PASS_SCORE = 40;
+import { studentCurriculum } from './curriculum.util';
 
 @Injectable()
 export class AcademicOperationsService {
@@ -133,7 +134,6 @@ export class AcademicOperationsService {
     const program = student.programId
       ? await this.prisma.program.findUnique({
           where: { id: student.programId },
-          include: { programCourses: { where: { required: true }, include: { course: true } } },
         })
       : null;
 
@@ -145,7 +145,7 @@ export class AcademicOperationsService {
     const missingCourses: string[] = [];
     const earnedCredits = await this.creditsEarned(student.id);
 
-    for (const pc of program?.programCourses ?? []) {
+    for (const pc of (await studentCurriculum(this.prisma, student.id)).filter((c) => c.required)) {
       requiredCount += 1;
       if (completed.has(pc.courseId)) completedRequired += 1;
       else missingCourses.push(pc.course.code);

@@ -14,6 +14,8 @@ import { OverviewService } from './overview.service';
 import { CalendarService } from './calendar.service';
 import { BatchesController } from './batches.controller';
 import { BatchesService } from './batches.service';
+import { CurriculumController, CourseRelationsController } from './curriculum.controller';
+import { CurriculumService } from './curriculum.service';
 import { buildEntityControllers } from './entity.controller';
 import { AuditModule } from '../audit/audit.module';
 
@@ -25,7 +27,7 @@ const ENTITY_PATHS = [
   'courses',
   'academic-years',
   'semesters',
-  'program-courses',
+  'curricula',
   'academic-levels',
   'calendar-events',
   'course-assignments',
@@ -47,8 +49,10 @@ const ENTITY_CONTROLLERS = buildEntityControllers(ENTITY_PATHS);
     MovementsController,
     OverviewController,
     BatchesController,
+    CurriculumController,
+    CourseRelationsController,
   ],
-  providers: [AcademicsService, AcademicOperationsService, SemesterTransitionsService, SemesterEnrollmentService, MovementsService, OverviewService, CalendarService, BatchesService],
+  providers: [AcademicsService, AcademicOperationsService, SemesterTransitionsService, SemesterEnrollmentService, MovementsService, OverviewService, CalendarService, BatchesService, CurriculumService],
   exports: [AcademicOperationsService, SemesterEnrollmentService],
 })
 export class AcademicsModule {}
