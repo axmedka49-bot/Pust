@@ -653,11 +653,12 @@ async function seedAcademicData(marie: UserWithId, alice: UserWithId, bob: UserW
     { code: 'ENG101', score: 84, grade: 'A-', points: 3.7 },
   ];
   for (const r of resultSpec) {
-    await prisma.courseResult.upsert({
-      where: { studentProfileId_courseId: { studentProfileId: marieProfile.id, courseId: courses.get(r.code)! } },
-      update: {},
-      create: { studentProfileId: marieProfile.id, courseId: courses.get(r.code)!, semester: terms[1], score: r.score, grade: r.grade, points: r.points },
-    });
+    const key = { studentProfileId: marieProfile.id, courseId: courses.get(r.code)! };
+    if (!(await prisma.assessmentGrade.findFirst({ where: key }))) {
+      await prisma.assessmentGrade.create({
+        data: { ...key, semesterName: terms[1], total: r.score, grade: r.grade, points: r.points, status: 'PUBLISHED' },
+      });
+    }
   }
 
   // Attendance (last ~4 sessions for CS101 for each enrolled student date)

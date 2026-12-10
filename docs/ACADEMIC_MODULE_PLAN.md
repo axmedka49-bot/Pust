@@ -1,6 +1,6 @@
 # Academic Management Module: analysis and development plan
 
-Status: **approved; phases 1–6 built** (end-to-end tested through the API), phases 7–12 to do. Last updated 10 December 2026.
+Status: **approved; phases 1–7 built** (end-to-end tested through the API), phases 8–12 to do. Last updated 10 December 2026.
 
 ## 1. What exists today
 

@@ -20,6 +20,7 @@ function thresholdsForProgram(creditRequirement?: number | null): number[] {
   const quarter = Math.ceil(creditRequirement / 4);
   return [0, quarter, quarter * 2, quarter * 3];
 }
+import { earnedCredits, publishedResults } from '../academics/results.util';
 
 @Injectable()
 export class StudentStandingService {
@@ -43,19 +44,7 @@ export class StudentStandingService {
   }
 
   async creditsEarned(studentProfileId: string): Promise<number> {
-    const results = await this.prisma.courseResult.findMany({
-      where: { studentProfileId },
-      include: { course: true },
-    });
-    const seen = new Set<string>();
-    let credits = 0;
-    for (const r of results) {
-      if ((r.score ?? 0) < 40) continue; // PASS_SCORE = 40, aligned with academic-operations
-      if (seen.has(r.courseId)) continue;
-      seen.add(r.courseId);
-      credits += r.course.credits ?? 0;
-    }
-    return credits;
+    return earnedCredits(await publishedResults(this.prisma, [studentProfileId]));
   }
 
   async standing(studentProfileId: string): Promise<StandingInfo> {
@@ -122,28 +111,11 @@ export class StudentStandingService {
       creditRequirements.set(p.id, p.academicProgram?.creditRequirement ?? null);
     }
 
-    const results = await this.prisma.courseResult.findMany({
-      where: { studentProfileId: { in: studentProfileIds } },
-      include: { course: true },
-    });
-
-    const creditsByStudent = new Map<string, number>();
-    const seen = new Map<string, Set<string>>();
-    for (const r of results) {
-      if ((r.score ?? 0) < 40) continue;
-      if (!seen.has(r.studentProfileId)) seen.set(r.studentProfileId, new Set());
-      const studentSeen = seen.get(r.studentProfileId)!;
-      if (studentSeen.has(r.courseId)) continue;
-      studentSeen.add(r.courseId);
-      creditsByStudent.set(
-        r.studentProfileId,
-        (creditsByStudent.get(r.studentProfileId) ?? 0) + (r.course.credits ?? 0),
-      );
-    }
+    const results = await publishedResults(this.prisma, studentProfileIds);
 
     const map = new Map<string, StandingInfo>();
     for (const id of studentProfileIds) {
-      const credits = creditsByStudent.get(id) ?? 0;
+      const credits = earnedCredits(results.filter((r) => r.studentProfileId === id));
       map.set(id, this.standingFromCredits(credits, creditRequirements.get(id) ?? null));
     }
     return map;

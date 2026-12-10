@@ -178,13 +178,14 @@ model StudentProfile {
   currentGpa     Float?
 
   batchId      String?
-  batch        Batch?             @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  batch        Batch?               @relation(fields: [batchId], references: [id], onDelete: SetNull)
   curriculumId String?
-  curriculum   ProgramCurriculum? @relation(fields: [curriculumId], references: [id], onDelete: Restrict)
+  curriculum   ProgramCurriculum?   @relation(fields: [curriculumId], references: [id], onDelete: Restrict)
+  progressions StudentProgression[]
   sectionId    String?
-  section      BatchSection?      @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+  section      BatchSection?        @relation(fields: [sectionId], references: [id], onDelete: SetNull)
   shiftId      String?
-  shift        Shift?             @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+  shift        Shift?               @relation(fields: [shiftId], references: [id], onDelete: SetNull)
   movements    StudentMovement[]
 
   programId       String?
@@ -207,7 +208,6 @@ model StudentProfile {
   semesterEnrollments SemesterEnrollment[]
   attendance          AttendanceRecord[]
   submissions         AssignmentSubmission[]
-  results             CourseResult[]
   examMarks           ExamMark[]
   grades              AssessmentGrade[]
   invoices            Invoice[]
@@ -427,7 +427,6 @@ model Course {
   enrollments       StudentEnrollment[]
   assignments       Assignment[]
   attendance        AttendanceRecord[]
-  results           CourseResult[]
   curriculumEntries CurriculumCourse[]
   prerequisites     CoursePrerequisite[] @relation("courseNeeds")
   requiredBy        CoursePrerequisite[] @relation("courseNeededBy")
@@ -496,6 +495,7 @@ model SemesterEnrollment {
   registeredBy     String?
   /// Why financial clearance was waived, when it was.
   overrideReason   String?
+  progressions     StudentProgression[]
   enrolledAt       DateTime                 @default(now())
   withdrawnAt      DateTime?
   updatedAt        DateTime                 @updatedAt
@@ -651,21 +651,6 @@ model AssignmentAnswer {
   @@unique([submissionId, questionId])
   @@index([questionId])
   @@map("assignment_answers")
-}
-
-model CourseResult {
-  id               String         @id @default(uuid())
-  studentProfileId String
-  studentProfile   StudentProfile @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
-  courseId         String
-  course           Course         @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  semester         String?
-  score            Float          @default(0)
-  grade            String?
-  points           Float          @default(0)
-
-  @@unique([studentProfileId, courseId])
-  @@map("course_results")
 }
 
 model Invoice {
@@ -1392,6 +1377,8 @@ model Semester {
   code                 String         @unique
   academicYearId       String
   academicYear         AcademicYear   @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  /// Only regular semesters move a student to their next program semester.
+  type                 SemesterType   @default(REGULAR)
   number               Int
   startDate            DateTime
   endDate              DateTime
@@ -1405,6 +1392,8 @@ model Semester {
   isActive             Boolean        @default(false)
   createdAt            DateTime       @default(now())
 
+  progressionRunsFrom ProgressionRun[]        @relation("runFrom")
+  progressionRunsTo   ProgressionRun[]        @relation("runTo")
   startingBatches     Batch[]                 @relation("batchStartingSemester")
   studentEnrollments  StudentEnrollment[]
   semesterEnrollments SemesterEnrollment[]
@@ -1894,4 +1883,102 @@ model RegistrationPolicy {
   updatedAt                 DateTime @default(now()) @updatedAt
 
   @@map("registration_policies")
+}
+
+enum SemesterType {
+  REGULAR
+  SUMMER
+}
+
+/// One row of the institution's grading scale. A grade with points above zero is a pass.
+model GradeBand {
+  id       String @id @default(uuid())
+  letter   String @unique
+  minScore Float  @unique
+  points   Float
+
+  @@map("grade_bands")
+}
+
+/// Progression rules. The row with id "default" applies unless a program has its own.
+model ProgressionPolicy {
+  id                      String   @id @default(uuid())
+  programId               String?  @unique
+  minCgpa                 Float    @default(2.0)
+  /// Most courses a student may have outstanding and still be promoted outright.
+  promoteMaxFailed        Int      @default(0)
+  /// Beyond this many outstanding courses the semester is repeated.
+  conditionalMaxFailed    Int      @default(2)
+  repeatBelowGpa          Float    @default(0)
+  minSemesterCredits      Int      @default(0)
+  requireSeparateApprover Boolean  @default(false)
+  updatedAt               DateTime @default(now()) @updatedAt
+
+  @@map("progression_policies")
+}
+
+enum ProgressionOutcome {
+  PROMOTED
+  CONDITIONAL
+  PROBATION
+  REPEAT
+  PENDING
+}
+
+enum ProgressionRunStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  EXECUTING
+  EXECUTED
+  CANCELLED
+}
+
+model ProgressionRun {
+  id             String               @id @default(uuid())
+  fromSemesterId String
+  fromSemester   Semester             @relation("runFrom", fields: [fromSemesterId], references: [id], onDelete: Restrict)
+  toSemesterId   String
+  toSemester     Semester             @relation("runTo", fields: [toSemesterId], references: [id], onDelete: Restrict)
+  scope          String
+  status         ProgressionRunStatus @default(DRAFT)
+  createdBy      String
+  submittedBy    String?
+  submittedAt    DateTime?
+  approvedBy     String?
+  approvedAt     DateTime?
+  executedBy     String?
+  executedAt     DateTime?
+  createdAt      DateTime             @default(now())
+
+  entries StudentProgression[]
+
+  @@map("progression_runs")
+}
+
+model StudentProgression {
+  id               String             @id @default(uuid())
+  runId            String
+  run              ProgressionRun     @relation(fields: [runId], references: [id], onDelete: Cascade)
+  studentProfileId String
+  studentProfile   StudentProfile     @relation(fields: [studentProfileId], references: [id], onDelete: Restrict)
+  registrationId   String
+  registration     SemesterEnrollment @relation(fields: [registrationId], references: [id], onDelete: Restrict)
+  semesterNumber   Int
+  semesterGpa      Float?
+  cgpa             Float?
+  creditsEarned    Int                @default(0)
+  failedCourses    String[]
+  notes            String[]
+  recommendation   ProgressionOutcome
+  decision         ProgressionOutcome
+  overrideReason   String?
+  /// False once cancelled or held, so the registration can be evaluated again.
+  active           Boolean            @default(true)
+  executedAt       DateTime?
+  error            String?
+
+  @@unique([runId, registrationId])
+  @@index([studentProfileId])
+  @@map("student_progressions")
 }

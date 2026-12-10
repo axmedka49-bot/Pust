@@ -215,7 +215,8 @@ const ENTITIES: Record<string, EntityMeta> = {
       name,
       code,
       { name: 'academicYearId', label: 'Academic year', type: 'select', optionsFrom: 'academic-years', required: true },
-      { name: 'number', label: 'Semester number', type: 'number', required: true },
+      { name: 'number', label: 'Order within the year', type: 'number', required: true },
+      { name: 'type', label: 'Type', type: 'select', options: ['REGULAR', 'SUMMER'], required: true, initial: 'REGULAR' },
       { name: 'startDate', label: 'Start date', type: 'date', required: true },
       { name: 'endDate', label: 'End date', type: 'date', required: true },
       { name: 'registrationOpens', label: 'Registration opens', type: 'date' },
@@ -225,6 +226,7 @@ const ENTITIES: Record<string, EntityMeta> = {
       { name: 'resultsPublishAt', label: 'Results publication', type: 'date' },
     ],
     columns: [
+      { label: 'Type', value: (r) => humanize(r.type), badge: true },
       nameColumn,
       { label: 'Year', value: (r) => r.academicYear?.name },
       { label: 'No.', value: (r) => r.number, sort: 'number' },

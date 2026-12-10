@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { StudentStandingService } from '../students/student-standing.service';
+import { bestAttempts, earnedCredits, gpa, publishedResults } from '../academics/results.util';
 
 @Injectable()
 export class AcademicHistoryService {
@@ -23,11 +24,7 @@ export class AcademicHistoryService {
     });
     if (!profile) throw new NotFoundException('Student profile not found');
 
-    const results = await this.prisma.courseResult.findMany({
-      where: { studentProfileId },
-      include: { course: true },
-      orderBy: { course: { code: 'asc' } },
-    });
+    const results = await publishedResults(this.prisma, [studentProfileId]);
 
     const enrollments = await this.prisma.studentEnrollment.findMany({
       where: { studentProfileId },
@@ -35,22 +32,13 @@ export class AcademicHistoryService {
       orderBy: { enrolledAt: 'desc' },
     });
 
-    const mapped = results.map((r) => ({
-      id: r.id,
-      semester: r.semester,
-      score: r.score,
-      grade: r.grade,
-      points: r.points,
-      credits: r.course.credits,
-      course: { code: r.course.code, title: r.course.title, credits: r.course.credits },
+    const mapped = results.map(({ course, ...r }) => ({
+      ...r,
+      course: { code: course.code, title: course.title, credits: course.credits },
     }));
 
-    const totalCredits = mapped.reduce((sum, r) => sum + (r.credits ?? 0), 0);
-    const graded = mapped.filter((r) => r.points > 0);
-    const gradedCredits = graded.reduce((sum, r) => sum + (r.credits ?? 0), 0);
-    const gpa = gradedCredits
-      ? (graded.reduce((sum, r) => sum + (r.points ?? 0) * (r.credits ?? 0), 0) / gradedCredits).toFixed(2)
-      : '0.00';
+    const totalCredits = earnedCredits(results);
+    const average = (gpa(bestAttempts(results)) ?? 0).toFixed(2);
 
     const standing = await this.standing.standing(studentProfileId);
 
@@ -71,7 +59,7 @@ export class AcademicHistoryService {
       },
       graduation: profile.graduation,
       alumni: profile.alumni,
-      transcript: { gpa, totalCredits, results: mapped },
+      transcript: { gpa: average, totalCredits, results: mapped },
       enrollments: enrollments.map((e) => ({
         id: e.id,
         status: e.status,

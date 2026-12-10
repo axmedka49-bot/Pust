@@ -847,7 +847,10 @@ export class LecturerPortalService {
         where: { courseId },
         include: { submissions: { select: { status: true, grade: true, studentProfileId: true } } },
       }),
-      this.prisma.courseResult.findMany({ where: { courseId } }),
+      this.prisma.assessmentGrade.findMany({
+        where: { courseId, status: 'PUBLISHED' },
+        orderBy: { createdAt: 'asc' },
+      }),
     ]);
 
     const resultByStudent = new Map(resultRows.map((r) => [r.studentProfileId, r]));
@@ -874,7 +877,7 @@ export class LecturerPortalService {
         name: `${e.studentProfile.user.firstName} ${e.studentProfile.user.lastName}`,
         attendance: { total, present, late, rate: total ? Math.round((present + late * 0.5) / total * 100) : null },
         assignmentAvg,
-        result: result ? { score: result.score, grade: result.grade, points: result.points } : null,
+        result: result ? { score: result.total, grade: result.grade, points: result.points } : null,
       };
     });
 

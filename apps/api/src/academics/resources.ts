@@ -285,6 +285,7 @@ export const RESOURCES: Record<string, ResourceDef> = {
       code: reqStr,
       academicYearId: reqRef,
       number: { type: 'int', required: true, min: 1, max: 12 },
+      type: { type: { oneOf: ['REGULAR', 'SUMMER'] } },
       startDate: reqDate,
       endDate: reqDate,
       registrationOpens: date,
@@ -419,7 +420,6 @@ export const RESOURCES: Record<string, ResourceDef> = {
         blockedBy(await prisma.curriculumCourse.count(where), 'curriculum entries') ??
         blockedBy(await prisma.coursePrerequisite.count({ where: { prerequisiteId: id } }), 'courses requiring it') ??
         blockedBy(await prisma.studentEnrollment.count(where), 'student registrations') ??
-        blockedBy(await prisma.courseResult.count(where), 'results') ??
         blockedBy(await prisma.assessmentGrade.count(where), 'grades') ??
         blockedBy(await prisma.exam.count(where), 'exams') ??
         blockedBy(await prisma.assignment.count(where), 'assignments') ??

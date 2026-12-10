@@ -266,7 +266,11 @@ export class MovementsService {
         this.prisma.semesterEnrollment.upsert({
           where: { studentProfileId_semesterId: { studentProfileId, semesterId: toSemesterId } },
           update: { status: 'ENROLLED', withdrawnAt: null },
-          create: { studentProfileId, semesterId: toSemesterId },
+          create: {
+            studentProfileId,
+            semesterId: toSemesterId,
+            semesterNumber: current.find((e) => e.studentProfileId === studentProfileId)?.semesterNumber,
+          },
         }),
       ),
       this.prisma.studentEnrollment.updateMany({

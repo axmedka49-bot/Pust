@@ -466,18 +466,6 @@ async function main() {
             publishedAt: isPast ? new Date(semDef.end) : undefined,
           },
         });
-
-        // ────── Course Result (for past semesters — this powers the transcript)
-        if (isPast) {
-          await prisma.courseResult.upsert({
-            where: { studentProfileId_courseId: { studentProfileId: profile.id, courseId } },
-            update: { score: totalScore, grade, points, semester: semDef.name },
-            create: {
-              studentProfileId: profile.id, courseId,
-              semester: semDef.name, score: totalScore, grade, points,
-            },
-          });
-        }
       }
 
       // ────── Invoice + payment for this semester

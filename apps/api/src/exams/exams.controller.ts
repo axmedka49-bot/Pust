@@ -12,12 +12,15 @@ import {
   PublishResultsDto,
   UpdateExamDto,
 } from './dto/exams.dto';
+import { PrismaService } from '../prisma/prisma.service';
+import { gradeBands } from '../academics/results.util';
 
 @ApiTags('exams')
 @ApiBearerAuth()
 @Controller('exams')
 export class ExamsController {
-  constructor(private readonly exams: ExamsService) {}
+  constructor(
+    private readonly prisma: PrismaService,private readonly exams: ExamsService) {}
 
   @Get()
   @Permissions(Permission.MANAGE_EXAMS)
@@ -45,21 +48,9 @@ export class ExamsController {
   @Get('grade-scale')
   @Permissions(Permission.MANAGE_EXAMS)
   @ApiOperation({ summary: 'Get grade scale' })
-  gradeScale() {
-    return {
-      scale: [
-        { min: 85, grade: 'A', points: 4.0 },
-        { min: 80, grade: 'A-', points: 3.7 },
-        { min: 75, grade: 'B+', points: 3.3 },
-        { min: 70, grade: 'B', points: 3.0 },
-        { min: 65, grade: 'B-', points: 2.7 },
-        { min: 60, grade: 'C+', points: 2.3 },
-        { min: 55, grade: 'C', points: 2.0 },
-        { min: 50, grade: 'C-', points: 1.7 },
-        { min: 45, grade: 'D', points: 1.0 },
-        { min: 0, grade: 'F', points: 0.0 },
-      ],
-    };
+  async gradeScale() {
+    const bands = await gradeBands(this.prisma);
+    return { scale: bands.map((b) => ({ min: b.minScore, grade: b.letter, points: b.points })) };
   }
 
   @Get('grades')

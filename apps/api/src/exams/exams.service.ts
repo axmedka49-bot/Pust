@@ -22,25 +22,8 @@ type PrismaExam = Prisma.ExamGetPayload<{
   include: { course: true; semester: true; _count: { select: { marks: true } } };
 }>;
 
-const GRADE_SCALE: { min: number; letter: string; points: number }[] = [
-  { min: 85, letter: 'A', points: 4.0 },
-  { min: 80, letter: 'A-', points: 3.7 },
-  { min: 75, letter: 'B+', points: 3.3 },
-  { min: 70, letter: 'B', points: 3.0 },
-  { min: 65, letter: 'B-', points: 2.7 },
-  { min: 60, letter: 'C+', points: 2.3 },
-  { min: 55, letter: 'C', points: 2.0 },
-  { min: 50, letter: 'C-', points: 1.7 },
-  { min: 45, letter: 'D', points: 1.0 },
-  { min: 0, letter: 'F', points: 0.0 },
-];
-
-export function gradeFromScore(score: number): { grade: string; points: number } {
-  const hit = GRADE_SCALE.find((g) => score >= g.min);
-  const entry = hit ?? GRADE_SCALE[GRADE_SCALE.length - 1];
-  return { grade: entry.letter, points: entry.points };
-}
 import { programCourses, studentCurriculum } from '../academics/curriculum.util';
+import { gradeBands, gradeFor } from '../academics/results.util';
 
 @Injectable()
 export class ExamsService {
@@ -276,6 +259,7 @@ let entered = 0;
     const semester = effectiveSemesterId ? await this.prisma.semester.findUnique({ where: { id: effectiveSemesterId } }) : null;
     const semesterName = semester?.name ?? 'Semester';
 
+    const bands = await gradeBands(this.prisma);
     let computed = 0;
     const results: { studentProfileId: string; courseId: string; total: number; grade: string; points: number }[] = [];
 
@@ -299,27 +283,22 @@ let entered = 0;
 
       for (const [studentProfileId, { weighted }] of byStudent) {
         const total = Math.round((weighted / totalWeight) * 100);
-        const { grade, points } = gradeFromScore(total);
-        await this.prisma.assessmentGrade.upsert({
-          where: {
-            studentProfileId_courseId_semesterId: {
-              studentProfileId,
-              courseId,
-              semesterId: effectiveSemesterId ?? '',
-            },
-          },
-          update: { total, grade, points, status: GradeStatus.DRAFT },
-          create: {
-            studentProfileId,
-            courseId,
-            semesterId: effectiveSemesterId,
-            semesterName,
-            total,
-            grade,
-            points,
-            status: GradeStatus.DRAFT,
-          },
+        const { grade, points } = gradeFor(bands, total);
+        const existing = await this.prisma.assessmentGrade.findFirst({
+          where: { studentProfileId, courseId, semesterId: effectiveSemesterId },
         });
+        // Approved and published grades are never recomputed over.
+        if (existing && (existing.status === GradeStatus.APPROVED || existing.status === GradeStatus.PUBLISHED)) {
+          continue;
+        }
+        const data = { total, grade, points, status: GradeStatus.DRAFT };
+        if (existing) {
+          await this.prisma.assessmentGrade.update({ where: { id: existing.id }, data });
+        } else {
+          await this.prisma.assessmentGrade.create({
+            data: { studentProfileId, courseId, semesterId: effectiveSemesterId, semesterName, ...data },
+          });
+        }
         results.push({ studentProfileId, courseId, total, grade, points });
         computed++;
       }
@@ -330,9 +309,10 @@ let entered = 0;
   }
 
   async submitForApproval(dto: ApproveGradesDto, actorId?: string) {
-    const where: Prisma.AssessmentGradeWhereInput = dto.gradeIds?.length
-      ? { id: { in: dto.gradeIds } }
-      : { status: GradeStatus.DRAFT };
+    const where: Prisma.AssessmentGradeWhereInput = {
+      status: GradeStatus.DRAFT,
+      ...(dto.gradeIds?.length && { id: { in: dto.gradeIds } }),
+    };
     const target = await this.prisma.assessmentGrade.updateMany({
       where,
       data: { status: GradeStatus.PENDING_APPROVAL },
@@ -342,9 +322,10 @@ let entered = 0;
   }
 
   async approveGrades(dto: ApproveGradesDto, actorId?: string) {
-    const where: Prisma.AssessmentGradeWhereInput = dto.gradeIds?.length
-      ? { id: { in: dto.gradeIds } }
-      : { status: GradeStatus.PENDING_APPROVAL };
+    const where: Prisma.AssessmentGradeWhereInput = {
+      status: GradeStatus.PENDING_APPROVAL,
+      ...(dto.gradeIds?.length && { id: { in: dto.gradeIds } }),
+    };
     const target = await this.prisma.assessmentGrade.updateMany({
       where,
       data: { status: GradeStatus.APPROVED, approvedBy: actorId, approvedAt: new Date(), remarks: dto.remarks },
@@ -354,7 +335,7 @@ let entered = 0;
   }
 
   async publishResults(dto: PublishResultsDto, actorId?: string) {
-    const where = dto.gradeIds?.length ? { id: { in: dto.gradeIds } } : { status: GradeStatus.APPROVED };
+    const where = { status: GradeStatus.APPROVED, ...(dto.gradeIds?.length && { id: { in: dto.gradeIds } }) };
     const target = await this.prisma.assessmentGrade.updateMany({
       where,
       data: { status: GradeStatus.PUBLISHED, publishedBy: actorId, publishedAt: new Date() },

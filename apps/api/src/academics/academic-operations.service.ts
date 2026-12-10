@@ -7,8 +7,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { SemesterEnrollmentService } from './semester-enrollment.service';
 
-const PASS_SCORE = 40;
 import { studentCurriculum } from './curriculum.util';
+import { earnedCredits, passedCourseIds, publishedResults } from './results.util';
 
 @Injectable()
 export class AcademicOperationsService {
@@ -144,13 +144,14 @@ export class AcademicOperationsService {
         })
       : null;
 
-    const completed = await this.completedAtIds(student.id);
+    const results = await publishedResults(this.prisma, [student.id]);
+    const completed = passedCourseIds(results);
     const enrolled = await this.prisma.studentEnrollment.count({ where: { studentProfileId: student.id, status: 'REGISTERED' } });
 
     let requiredCount = 0;
     let completedRequired = 0;
     const missingCourses: string[] = [];
-    const earnedCredits = await this.creditsEarned(student.id);
+    const earned = earnedCredits(results);
 
     for (const pc of (await studentCurriculum(this.prisma, student.id)).filter((c) => c.required)) {
       requiredCount += 1;
@@ -158,14 +159,14 @@ export class AcademicOperationsService {
       else missingCourses.push(pc.course.code);
     }
 
-    const requirementMet = earnedCredits >= (program?.creditRequirement ?? 0) && missingCourses.length === 0;
+    const requirementMet = earned >= (program?.creditRequirement ?? 0) && missingCourses.length === 0;
     const requirements = {
       totalRequiredCourses: requiredCount,
       completedRequiredCourses: completedRequired,
       missingCourses,
-      earnedCredits,
+      earnedCredits: earned,
       requiredCredits: program?.creditRequirement ?? 0,
-      earnedCreditsMet: earnedCredits >= (program?.creditRequirement ?? 0),
+      earnedCreditsMet: earned >= (program?.creditRequirement ?? 0),
     };
 
     return {
@@ -177,27 +178,6 @@ export class AcademicOperationsService {
       requirements,
       eligible: requirementMet,
     };
-  }
-
-  private async creditsEarned(studentId: string) {
-    const results = await this.prisma.courseResult.findMany({
-      where: { studentProfileId: studentId },
-      include: { course: true },
-    });
-    const seen = new Set<string>();
-    let credits = 0;
-    for (const r of results) {
-      if ((r.score ?? 0) < PASS_SCORE) continue;
-      if (seen.has(r.courseId)) continue;
-      seen.add(r.courseId);
-      credits += r.course.credits;
-    }
-    return credits;
-  }
-
-  private async completedAtIds(studentId: string) {
-    const results = await this.prisma.courseResult.findMany({ where: { studentProfileId: studentId } });
-    return new Set(results.filter((r) => (r.score ?? 0) >= PASS_SCORE).map((r) => r.courseId));
   }
 
   async auditAll(programId?: string) {

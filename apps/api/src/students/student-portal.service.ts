@@ -13,6 +13,7 @@ interface AssignmentFile {
   size: number;
   filename: string;
 }
+import { bestAttempts, earnedCredits, gpa, publishedResults } from '../academics/results.util';
 
 @Injectable()
 export class StudentPortalService {
@@ -339,11 +340,7 @@ export class StudentPortalService {
 
   async results(userId: string) {
     const profile = await this.profileFor(userId);
-    const results = await this.prisma.courseResult.findMany({
-      where: { studentProfileId: profile.id },
-      include: { course: true },
-      orderBy: { course: { code: 'asc' } },
-    });
+    const results = await publishedResults(this.prisma, [profile.id]);
     return {
       studentId: profile.studentId,
       results: results.map((r) => ({
@@ -393,31 +390,18 @@ export class StudentPortalService {
 
   async transcript(userId: string) {
     const profile = await this.profileFor(userId);
-    const results = await this.prisma.courseResult.findMany({
-      where: { studentProfileId: profile.id },
-      include: { course: true },
-      orderBy: { course: { code: 'asc' } },
-    });
-    const mapped = results.map((r) => ({
-      id: r.id,
-      semester: r.semester,
-      score: r.score,
-      grade: r.grade,
-      points: r.points,
-      credits: r.course.credits,
-      course: { code: r.course.code, title: r.course.title, credits: r.course.credits },
+    const results = await publishedResults(this.prisma, [profile.id]);
+    const mapped = results.map(({ course, ...r }) => ({
+      ...r,
+      course: { code: course.code, title: course.title, credits: course.credits },
     }));
-    const totalCredits = mapped.reduce((sum, r) => sum + (r.credits ?? 0), 0);
-    const graded = mapped.filter((r) => r.points > 0);
-    const gradedCredits = graded.reduce((sum, r) => sum + (r.credits ?? 0), 0);
-    const gpa = gradedCredits
-      ? (graded.reduce((sum, r) => sum + (r.points ?? 0) * (r.credits ?? 0), 0) / gradedCredits).toFixed(2)
-      : '0.00';
+    const totalCredits = earnedCredits(results);
+    const average = (gpa(bestAttempts(results)) ?? 0).toFixed(2);
     return {
       studentId: profile.studentId,
       name: `${profile.user.firstName} ${profile.user.lastName}`,
       program: profile.program,
-      gpa,
+      gpa: average,
       totalCredits,
       results: mapped,
     };

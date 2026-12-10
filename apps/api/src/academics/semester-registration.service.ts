@@ -30,7 +30,14 @@ const studentInclude = {
   batch: { select: { name: true } },
   section: { select: { name: true } },
   semesterEnrollments: {
-    select: { id: true, semesterId: true, status: true, semesterNumber: true },
+    select: {
+      id: true,
+      semesterId: true,
+      status: true,
+      semesterNumber: true,
+      semester: { select: { type: true, startDate: true } },
+      progressions: { where: { executedAt: { not: null } }, select: { decision: true } },
+    },
   },
 } satisfies Prisma.StudentProfileInclude;
 
@@ -185,7 +192,8 @@ export class SemesterRegistrationService {
               data: { studentProfileId: student.id, semesterId: semester.id, ...data },
             });
           }
-          return options.registerCourses
+          // Summer courses are chosen one by one, not taken from the curriculum.
+          return options.registerCourses && semester.type === 'REGULAR'
             ? this.addCourses(tx, student.id, semester.id, result.semesterNumber)
             : 0;
         });
@@ -246,11 +254,18 @@ export class SemesterRegistrationService {
 
     return students.map((s) => {
       const existing = s.semesterEnrollments.find((e) => e.semesterId === semester.id);
-      const earlier = s.semesterEnrollments.filter((e) => e.semesterId !== semester.id && e.status !== 'WITHDRAWN');
+      // Summer sessions never move a student forward.
+      const earlier = s.semesterEnrollments
+        .filter((e) => e.semesterId !== semester.id && e.status !== 'WITHDRAWN' && e.semester.type === 'REGULAR')
+        .sort((a, b) => +a.semester.startDate - +b.semester.startDate);
       // Older rows have no number, so fall back to counting semesters attended.
-      const reached = Math.max(earlier.length, ...earlier.map((e) => e.semesterNumber ?? 0));
+      const numbers = earlier.flatMap((e) => e.semesterNumber ?? []);
+      const reached = numbers.length ? Math.max(...numbers) : earlier.length;
+      const repeating = earlier.at(-1)?.progressions.some((p) => p.decision === 'REPEAT');
+      const summer = semester.type === 'SUMMER';
+      const next = summer ? Math.max(reached, 1) : repeating ? Math.max(reached, 1) : reached + 1;
       const registered = Boolean(existing && existing.status !== 'WITHDRAWN');
-      const semesterNumber = registered ? (existing!.semesterNumber ?? reached + 1) : reached + 1;
+      const semesterNumber = registered ? (existing!.semesterNumber ?? next) : next;
       const balance = balances.get(s.id) ?? 0;
 
       const issues: { message: string; overridable?: boolean }[] = [];
@@ -260,7 +275,7 @@ export class SemesterRegistrationService {
         issues.push(...shared.map((message) => ({ message })));
         if (s.status !== 'ACTIVE') issues.push({ message: `Student is ${s.status.toLowerCase()}` });
         if (!s.academicProgram) issues.push({ message: 'No program' });
-        else if (semesterNumber > s.academicProgram.totalSemesters) {
+        else if (!summer && semesterNumber > s.academicProgram.totalSemesters) {
           issues.push({ message: 'All program semesters are already taken' });
         }
         if (policy.requireBatch && !s.batchId) issues.push({ message: 'Not in a batch' });

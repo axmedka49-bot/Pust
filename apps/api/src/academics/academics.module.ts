@@ -18,6 +18,8 @@ import { CurriculumController, CourseRelationsController } from './curriculum.co
 import { CurriculumService } from './curriculum.service';
 import { SemesterRegistrationController } from './semester-registration.controller';
 import { SemesterRegistrationService } from './semester-registration.service';
+import { ProgressionController, GradingController } from './progression.controller';
+import { ProgressionService } from './progression.service';
 import { buildEntityControllers } from './entity.controller';
 import { AuditModule } from '../audit/audit.module';
 
@@ -54,8 +56,10 @@ const ENTITY_CONTROLLERS = buildEntityControllers(ENTITY_PATHS);
     CurriculumController,
     CourseRelationsController,
     SemesterRegistrationController,
+    ProgressionController,
+    GradingController,
   ],
-  providers: [AcademicsService, AcademicOperationsService, SemesterTransitionsService, SemesterEnrollmentService, MovementsService, OverviewService, CalendarService, BatchesService, CurriculumService, SemesterRegistrationService],
+  providers: [AcademicsService, AcademicOperationsService, SemesterTransitionsService, SemesterEnrollmentService, MovementsService, OverviewService, CalendarService, BatchesService, CurriculumService, SemesterRegistrationService, ProgressionService],
   exports: [AcademicOperationsService, SemesterEnrollmentService],
 })
 export class AcademicsModule {}
