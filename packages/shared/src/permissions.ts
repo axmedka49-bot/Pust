@@ -103,7 +103,6 @@ export const ROLE_PERMISSIONS: Record<RoleKey, readonly PermissionKey[]> = {
   [RoleKey.LECTURER]: [
     Permission.VIEW_ATTENDANCE,
     Permission.MANAGE_ATTENDANCE,
-    Permission.VIEW_STUDENT_RECORDS,
     Permission.MANAGE_ASSIGNMENTS,
     Permission.MANAGE_EXAMS,
     Permission.MANAGE_RESULTS,

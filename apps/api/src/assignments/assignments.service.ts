@@ -7,7 +7,6 @@ import {
   CreateAssignmentDto,
   CreateRubricCriterionDto,
   GradeSubmissionDto,
-  SubmitAssignmentDto,
   UpdateAssignmentDto,
   UpdateRubricCriterionDto,
 } from './dto/assignments.dto';
@@ -472,57 +471,6 @@ export class AssignmentsService {
     });
   }
 
-  async submitForStudent(userIdOrProfileId: string, assignmentId: string, dto: SubmitAssignmentDto, file?: MulterFile) {
-    // Called with either a userId (from @CurrentUser) or a direct studentProfileId.
-    const profile = await this.prisma.studentProfile.findUnique({ where: { userId: userIdOrProfileId } }).catch(() => null);
-    const studentProfileId = profile?.id ?? userIdOrProfileId;
-
-    const assignment = await this.prisma.assignment.findUnique({ where: { id: assignmentId }, include: { course: true } });
-    if (!assignment) throw new NotFoundException('Assignment not found');
-    if (!assignment.published) throw new BadRequestException('Assignment is not open for submission');
-
-    const enrolled = await this.prisma.studentEnrollment.findFirst({
-      where: { studentProfileId, courseId: assignment.courseId, status: { not: 'DROPPED' } },
-      orderBy: { enrolledAt: 'desc' },
-    });
-    if (!enrolled) throw new BadRequestException('You are not enrolled in this course');
-
-    const submittedAt = new Date();
-    const late = submittedAt > assignment.dueAt;
-    if (late && !assignment.allowLate) throw new BadRequestException('Submission deadline has passed');
-
-    const existing = await this.prisma.assignmentSubmission.findUnique({
-      where: { assignmentId_studentProfileId: { assignmentId, studentProfileId } },
-    });
-
-    const submission = await this.prisma.assignmentSubmission.upsert({
-      where: { assignmentId_studentProfileId: { assignmentId, studentProfileId } },
-      update: {
-        content: dto.content ?? existing?.content,
-        url: file ? `/api/v1/assignments/uploads/stream/${file.filename}` : existing?.url,
-        fileName: file ? file.originalname : existing?.fileName,
-        mimeType: file ? file.mimetype : existing?.mimeType,
-        fileSize: file ? file.size : existing?.fileSize,
-        submittedAt,
-        status: late ? 'LATE' : 'SUBMITTED',
-        attempts: existing ? existing.attempts + 1 : 1,
-      },
-      create: {
-        assignmentId,
-        studentProfileId,
-        content: dto.content,
-        url: file ? `/api/v1/assignments/uploads/stream/${file.filename}` : null,
-        fileName: file ? file.originalname : null,
-        mimeType: file ? file.mimetype : null,
-        fileSize: file ? file.size : null,
-        submittedAt,
-        status: late ? 'LATE' : 'SUBMITTED',
-        attempts: 1,
-      },
-    });
-    return submission;
-  }
-
   // ----------------------------------------------------------------- helpers
   private async ensureAssignment(id: string) {
     const assignment = await this.prisma.assignment.findUnique({ where: { id } });
@@ -540,11 +488,4 @@ export class AssignmentsService {
     if (!submittedAt) return false;
     return submittedAt > dueAt && allowLate;
   }
-}
-
-interface MulterFile {
-  originalname: string;
-  mimetype: string;
-  size: number;
-  filename: string;
 }

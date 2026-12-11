@@ -74,6 +74,7 @@ async function main() {
 
   // 1. Permissions
   const permissionValues = Object.values(Permission);
+  const known = new Set((await prisma.permission.findMany({ select: { key: true } })).map((p) => p.key));
   await prisma.permission.createMany({
     data: permissionValues.map((key) => ({
       key: key as string,
@@ -95,9 +96,15 @@ async function main() {
       .filter((p): p is NonNullable<typeof p> => Boolean(p))
       .map((p) => ({ id: p.id }));
 
+    // Existing roles keep what an administrator chose; only permissions new to the system are
+    // added. Super Admin always has everything.
+    const added = keys.filter((k) => !known.has(k)).map((k) => ({ key: k }));
+
     await prisma.role.upsert({
       where: { key: roleKey },
-      update: { permissions: { set: connect } },
+      update: {
+        permissions: roleKey === RoleKey.SUPER_ADMIN ? { set: connect } : { connect: added },
+      },
       create: {
         key: roleKey,
         name: prettifyRole(roleKey),

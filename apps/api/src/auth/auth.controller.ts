@@ -1,3 +1,5 @@
+import { applyDecorators, UseGuards } from '@nestjs/common';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import {
   Body,
   Controller,
@@ -25,12 +27,16 @@ import {
   VerifyEmailDto,
 } from './dto/auth.dto';
 
+/** At most 20 tries a minute from one address, against password guessing. */
+const Limited = () => applyDecorators(UseGuards(ThrottlerGuard), Throttle({ default: { limit: 20, ttl: 60_000 } }));
+
 @ApiTags('auth')
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   @Public()
+  @Limited()
   @Post('register')
   @ApiOperation({ summary: 'Register a new student account' })
   register(@Body() dto: RegisterDto, @Ip() ip: string): Promise<AuthUser> {
@@ -38,6 +44,7 @@ export class AuthController {
   }
 
   @Public()
+  @Limited()
   @Post('login')
   @ApiOperation({ summary: 'Log in and receive access + refresh tokens' })
   login(@Body() dto: LoginDto, @Ip() ip: string): Promise<LoginResult> {
@@ -45,6 +52,7 @@ export class AuthController {
   }
 
   @Public()
+  @Limited()
   @Post('two-factor/verify')
   @ApiOperation({ summary: 'Complete a 2FA-challenged login' })
   verifyTwoFactor(@Body() dto: TwoFactorLoginDto, @Ip() ip: string): Promise<LoginResult> {
@@ -108,6 +116,7 @@ export class AuthController {
   }
 
   @Public()
+  @Limited()
   @Post('password/forgot')
   @ApiOperation({ summary: 'Request a password reset link' })
   forgotPassword(@Body() dto: ForgotPasswordDto) {
@@ -115,6 +124,7 @@ export class AuthController {
   }
 
   @Public()
+  @Limited()
   @Post('password/reset')
   @ApiOperation({ summary: 'Reset the password using a signed token' })
   resetPassword(@Body() dto: ResetPasswordDto) {

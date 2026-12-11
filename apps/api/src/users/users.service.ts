@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import { Injectable, BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -65,6 +65,8 @@ export class UsersService {
     });
     if (existing) throw new BadRequestException('Email already in use');
 
+    if (dto.roleKeys?.includes('SUPER_ADMIN')) await this.requireSuperAdmin(actorId);
+
     const roleConnect = dto.roleKeys?.length
       ? { connect: (await this.resolveRoles(dto.roleKeys)).map((r) => ({ id: r.id })) }
       : undefined;
@@ -93,6 +95,7 @@ export class UsersService {
 
   async update(id: string, dto: UpdateUserDto, actorId?: string) {
     await this.ensureExists(id);
+    await this.protectSuperAdmin(id, actorId);
     const user = await this.prisma.user.update({
       where: { id },
       data: {
@@ -113,6 +116,8 @@ export class UsersService {
   async assignRoles(id: string, dto: AssignRolesDto, actorId?: string) {
     await this.ensureExists(id);
     const roles = await this.resolveRoles(dto.roleKeys);
+    await this.protectSuperAdmin(id, actorId);
+    if (dto.roleKeys.includes('SUPER_ADMIN')) await this.requireSuperAdmin(actorId);
 
     const droppingSuperAdmin =
       !dto.roleKeys.includes('SUPER_ADMIN') &&
@@ -146,6 +151,7 @@ export class UsersService {
 
   async resetPassword(id: string, dto: AdminResetPasswordDto, actorId?: string) {
     await this.ensureExists(id);
+    await this.protectSuperAdmin(id, actorId);
     const hash = await bcrypt.hash(dto.newPassword, PASSWORD_ROUNDS);
     await this.prisma.user.update({ where: { id }, data: { passwordHash: hash } });
     await this.audit.record({
@@ -155,6 +161,20 @@ export class UsersService {
       entityId: id,
     });
     return { reset: true };
+  }
+
+  private async isSuperAdmin(userId: string) {
+    return (await this.prisma.user.count({ where: { id: userId, roles: { some: { key: 'SUPER_ADMIN' } } } })) > 0;
+  }
+
+  private async requireSuperAdmin(actorId?: string) {
+    if (!actorId || !(await this.isSuperAdmin(actorId))) {
+      throw new ForbiddenException('Only a Super Administrator can do this');
+    }
+  }
+
+  private async protectSuperAdmin(targetId: string, actorId?: string) {
+    if (await this.isSuperAdmin(targetId)) await this.requireSuperAdmin(actorId);
   }
 
   private async resolveRoles(keys: string[]) {

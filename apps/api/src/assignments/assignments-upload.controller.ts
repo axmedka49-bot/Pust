@@ -59,7 +59,7 @@ export class AssignmentStreamController {
     private readonly prisma: PrismaService,
   ) {}
 
-  /** Assignment staff may read any file; everyone else only their own submission. */
+  /** The office reads any file, a lecturer those of their own courses, a student their own. */
   @Get('stream/:filename')
   @ApiOperation({ summary: 'Stream an uploaded assignment file' })
   async stream(
@@ -69,12 +69,18 @@ export class AssignmentStreamController {
   ) {
     const safe = basename(filename);
     const permissions = await this.accessControl.effectivePermissions(userId);
-    if (!permissions.includes(Permission.MANAGE_ASSIGNMENTS)) {
-      const own = await this.prisma.assignmentSubmission.findFirst({
-        where: { url: `/api/v1/assignments/uploads/stream/${safe}`, studentProfile: { userId } },
+    const office =
+      permissions.includes(Permission.MANAGE_ASSIGNMENTS) && permissions.includes(Permission.MANAGE_ACADEMIC);
+    if (!office) {
+      const taught = { OR: [{ courseAssignments: { some: { lecturerId: userId } } }, { timetableSlots: { some: { lecturerId: userId } } }] };
+      const allowed = await this.prisma.assignmentSubmission.findFirst({
+        where: {
+          url: `/api/v1/assignments/uploads/stream/${safe}`,
+          OR: [{ studentProfile: { userId } }, { assignment: { course: taught } }],
+        },
         select: { id: true },
       });
-      if (!own) throw new ForbiddenException('You do not have access to this file');
+      if (!allowed) throw new ForbiddenException('You do not have access to this file');
     }
     const filePath = join(UPLOADS_DIR, safe);
     if (!existsSync(filePath)) throw new BadRequestException('File not found');
