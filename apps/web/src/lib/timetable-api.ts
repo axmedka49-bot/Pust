@@ -20,6 +20,11 @@ export interface Paginated<T> {
 
 export interface WeeklySlot {
   id: string;
+  semesterId: string | null;
+  courseId: string | null;
+  sectionId: string | null;
+  roomId: string | null;
+  lecturerId: string | null;
   dayOfWeek: number;
   startTime: string;
   endTime: string;
@@ -28,6 +33,7 @@ export interface WeeklySlot {
   notes: string | null;
   course: { id: string; code: string; title: string; credits: number } | null;
   room: { id: string; code: string; name: string } | null;
+  section: { id: string; name: string; batch: { code: string } } | null;
   lecturer: { id: string; firstName: string; lastName: string } | null;
   semester: { id: string; name: string } | null;
 }
@@ -35,7 +41,6 @@ export interface WeeklySlot {
 export interface WeeklyDay {
   day: number;
   label: string;
-  date: string;
   slots: WeeklySlot[];
 }
 
@@ -43,6 +48,24 @@ export interface WeeklyView {
   semester: { id: string; name: string } | null;
   times: string[];
   days: WeeklyDay[];
+}
+
+export interface TimetableOptions {
+  semesters: { id: string; name: string; status: string }[];
+  courses: { id: string; code: string; title: string }[];
+  rooms: { id: string; code: string; name: string; capacity: number }[];
+  lecturers: { id: string; firstName: string; lastName: string }[];
+  sections: { id: string; name: string; batch: { code: string } }[];
+  programs: { id: string; name: string }[];
+}
+
+export interface TimetablePolicy {
+  enforceRoomCapacity: boolean;
+  enforceLecturerAvailability: boolean;
+  dayStart: string;
+  dayEnd: string;
+  sessionMinutes: number;
+  teachingDays: number[];
 }
 
 export interface CalendarEvent {
@@ -53,6 +76,7 @@ export interface CalendarEvent {
   endTime: string;
   date: string | null;
   room: string | null;
+  section: string | null;
   lecturer: string | null;
   notes: string | null;
 }
@@ -73,29 +97,30 @@ export interface AvailabilityRow {
   slots: { id: string; lecturerId: string; dayOfWeek: number; startTime: string; endTime: string; active: boolean }[];
 }
 
-export interface SlotStats {
-  id: string;
-  dayOfWeek: number;
-  startTime: string;
-  endTime: string;
-  date: string | null;
-  title: string | null;
-  notes: string | null;
-  course: { id: string; code: string; title: string } | null;
-  room: { id: string; code: string } | null;
-  lecturer: { id: string; firstName: string; lastName: string } | null;
-  semester: { id: string; name: string } | null;
-}
-
 export interface Conflict {
-  type: 'ROOM' | 'LECTURER' | 'STUDENT';
+  type: 'ROOM' | 'LECTURER' | 'STUDENT' | 'CAPACITY' | 'AVAILABILITY';
   message: string;
   slotA: string;
   slotB: string;
 }
 
-export function weeklyView(semesterId?: string) {
-  return api<WeeklyView>(`/api/v1/timetable/weekly${semesterId ? `?semesterId=${semesterId}` : ''}`);
+const query = (params: Record<string, string>) =>
+  new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString();
+
+export function timetableOptions() {
+  return api<TimetableOptions>('/api/v1/timetable/options');
+}
+
+export function timetablePolicy() {
+  return api<TimetablePolicy>('/api/v1/timetable/policy');
+}
+
+export function saveTimetablePolicy(data: TimetablePolicy) {
+  return api('/api/v1/timetable/policy', { method: 'PUT', body: data });
+}
+
+export function weeklyView(filters: Record<string, string> = {}) {
+  return api<WeeklyView>(`/api/v1/timetable/weekly?${query(filters)}`);
 }
 
 export function calendarView(year: number, month: number) {
@@ -147,8 +172,8 @@ export function createAvailability(data: Record<string, unknown>) {
 }
 
 // ---- Slots ----
-export function listSlots(semesterId?: string) {
-  return api<Paginated<SlotStats>>(`/api/v1/timetable/slots?limit=200${semesterId ? `&semesterId=${semesterId}` : ''}`);
+export function listSlots(filters: Record<string, string> = {}) {
+  return api<Paginated<WeeklySlot>>(`/api/v1/timetable/slots?${query(filters)}`);
 }
 
 export function createSlot(data: Record<string, unknown>) {
@@ -185,10 +210,10 @@ export function autoSchedule(data: { semesterId: string; courseIds?: string[]; r
 // ---- PDF export ----
 const ACCESS_KEY = 'erp_access';
 
-export async function downloadWeeklyPdf(semesterId?: string) {
+export async function downloadWeeklyPdf(filters: Record<string, string> = {}) {
   const token = typeof localStorage !== 'undefined' ? localStorage.getItem(ACCESS_KEY) : null;
   const res = await fetch(
-    `${process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000'}/api/v1/timetable/export/weekly-pdf${semesterId ? `?semesterId=${semesterId}` : ''}`,
+    `${process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000'}/api/v1/timetable/export/weekly-pdf?${query(filters)}`,
     { headers: token ? { Authorization: `Bearer ${token}` } : {} },
   );
   if (!res.ok) throw new Error(`PDF export failed (${res.status})`);
@@ -196,7 +221,7 @@ export async function downloadWeeklyPdf(semesterId?: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `timetable-weekly${semesterId ? '-' + semesterId.slice(0, 8) : ''}.pdf`;
+  a.download = 'timetable-weekly.pdf';
   document.body.appendChild(a);
   a.click();
   a.remove();

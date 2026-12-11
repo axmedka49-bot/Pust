@@ -1,0 +1,281 @@
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { GradeStatus } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { AuditService } from '../audit/audit.service';
+import { componentExams, components, ensureExam, outOf, recompute } from './mark-components';
+import { DistributionDto, SaveSheetDto } from './dto/sheets.dto';
+
+export type SheetAction = 'submit' | 'approve' | 'publish' | 'return';
+
+const STEPS: Record<SheetAction, { from: GradeStatus[]; to: GradeStatus }> = {
+  submit: { from: ['DRAFT'], to: 'PENDING_APPROVAL' },
+  approve: { from: ['PENDING_APPROVAL'], to: 'APPROVED' },
+  publish: { from: ['APPROVED'], to: 'PUBLISHED' },
+  return: { from: ['PENDING_APPROVAL', 'APPROVED'], to: 'DRAFT' },
+};
+
+const STUDIED = ['REGISTERED' as const, 'COMPLETED' as const];
+
+/** One subject in one semester: every student's three marks and the result. */
+@Injectable()
+export class SheetsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
+
+  /** The subjects taken in a semester, with how far each one has got. */
+  async subjects(semesterId: string) {
+    const [registrations, grades] = await Promise.all([
+      this.prisma.studentEnrollment.findMany({
+        where: { semesterId, status: { in: STUDIED } },
+        select: { courseId: true, studentProfileId: true },
+      }),
+      this.prisma.assessmentGrade.findMany({
+        where: { semesterId },
+        select: {
+          courseId: true,
+          studentProfileId: true,
+          status: true,
+          _count: { select: { versions: { where: { status: 'PENDING' } } } },
+        },
+      }),
+    ]);
+    const courses = await this.prisma.course.findMany({
+      where: { id: { in: [...registrations, ...grades].map((r) => r.courseId) } },
+      select: { id: true, code: true, title: true },
+      orderBy: { code: 'asc' },
+    });
+    return courses.map((course) => {
+      const results = grades.filter((g) => g.courseId === course.id);
+      const students = new Set(
+        [...registrations, ...grades].filter((r) => r.courseId === course.id).map((r) => r.studentProfileId),
+      );
+      const count = (status: GradeStatus) => results.filter((g) => g.status === status).length;
+      return {
+        ...course,
+        students: students.size,
+        incomplete: students.size - results.length,
+        draft: count('DRAFT'),
+        submitted: count('PENDING_APPROVAL'),
+        approved: count('APPROVED'),
+        published: count('PUBLISHED'),
+        changes: results.reduce((n, g) => n + g._count.versions, 0),
+      };
+    });
+  }
+
+  async sheet(courseId: string, semesterId: string) {
+    const [course, semester] = await Promise.all([
+      this.prisma.course.findUnique({ where: { id: courseId }, select: { id: true, code: true, title: true } }),
+      this.prisma.semester.findUnique({ where: { id: semesterId }, select: { id: true, name: true } }),
+    ]);
+    if (!course || !semester) throw new NotFoundException('Subject or semester not found');
+    const [parts, exams, students, grades, versions, notPassed] = await Promise.all([
+      components(this.prisma),
+      componentExams(this.prisma, courseId, semesterId),
+      this.roster(courseId, semesterId),
+      this.prisma.assessmentGrade.findMany({ where: { courseId, semesterId } }),
+      this.prisma.resultVersion.findMany({ where: { grade: { courseId, semesterId } }, orderBy: { createdAt: 'desc' } }),
+      this.notPassed(courseId),
+    ]);
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: versions.flatMap((v) => [v.requestedBy, v.decidedBy ?? v.requestedBy]) } },
+      select: { id: true, firstName: true, lastName: true },
+    });
+    const userName = (id: string | null) => {
+      const user = users.find((u) => u.id === id);
+      return user ? `${user.firstName} ${user.lastName}` : null;
+    };
+    return {
+      course,
+      semester,
+      components: parts.map((p) => ({
+        key: p.key,
+        label: p.label,
+        max: p.weight,
+        date: exams.get(p.type)?.date?.toISOString().slice(0, 10) ?? null,
+      })),
+      rows: students.map((s) => {
+        const grade = grades.find((g) => g.studentProfileId === s.id);
+        const scores = Object.fromEntries(
+          parts.map((p) => {
+            const exam = exams.get(p.type);
+            const mark = exam?.marks.find((m) => m.studentProfileId === s.id);
+            return [p.key, mark ? outOf(mark.score, exam!.maxMarks, p.weight) : null];
+          }),
+        );
+        return {
+          studentProfileId: s.id,
+          studentId: s.studentId,
+          name: `${s.user.firstName} ${s.user.lastName}`,
+          scores,
+          total: grade?.total ?? null,
+          grade: grade?.grade ?? null,
+          status: grade?.status ?? null,
+          locked: Boolean(grade && grade.status !== 'DRAFT'),
+          resultId: grade?.id ?? null,
+          pendingChange: versions.some((v) => v.gradeId === grade?.id && v.status === 'PENDING'),
+          supplementary: versions.some(
+            (v) => v.gradeId === grade?.id && v.kind === 'SUPPLEMENTARY' && v.status === 'APPLIED',
+          ),
+          failed: grade?.status === 'PUBLISHED' && grade.points <= 0 && notPassed.has(s.id),
+        };
+      }),
+      changes: versions.map((v) => {
+        const owner = grades.find((g) => g.id === v.gradeId)?.studentProfileId;
+        const student = students.find((s) => s.id === owner);
+        return {
+          id: v.id,
+          student: student ? `${student.user.firstName} ${student.user.lastName}` : '',
+          kind: v.kind,
+          status: v.status,
+          reason: v.reason,
+          examDate: v.examDate?.toISOString().slice(0, 10) ?? null,
+          previous: v.previous,
+          proposed: v.proposed,
+          requestedBy: userName(v.requestedBy),
+          decidedBy: userName(v.decidedBy),
+        };
+      }),
+    };
+  }
+
+  async save(courseId: string, dto: SaveSheetDto, actorId: string) {
+    const { semesterId } = dto;
+    const roster = new Set((await this.roster(courseId, semesterId)).map((s) => s.id));
+    if (dto.marks.some((m) => !roster.has(m.studentProfileId))) {
+      throw new BadRequestException('A student is not registered for this subject in this semester');
+    }
+    await this.prisma.$transaction(
+      async (tx) => {
+        const parts = await components(tx);
+        const ids = dto.marks.map((m) => m.studentProfileId);
+        const locked = await tx.assessmentGrade.count({
+          where: { courseId, semesterId, studentProfileId: { in: ids }, status: { not: 'DRAFT' } },
+        });
+        if (locked) throw new BadRequestException('Marks cannot change once a result is submitted. Return it first');
+
+        for (const part of parts) {
+          const sent = dto.marks.filter((m) => m[part.key] !== undefined);
+          const date = part.key === 'midterm' ? dto.midtermDate : part.key === 'final' ? dto.finalDate : undefined;
+          if (!sent.length && date === undefined) continue;
+          const over = sent.find((m) => (m[part.key] ?? 0) > part.weight);
+          if (over) throw new BadRequestException(`${part.label} is marked out of ${part.weight}`);
+
+          const exam = await ensureExam(tx, courseId, semesterId, part, actorId);
+          for (const mark of sent) {
+            const value = mark[part.key];
+            const key = { examId: exam.id, studentProfileId: mark.studentProfileId };
+            if (value === null) {
+              await tx.examMark.deleteMany({ where: key });
+              continue;
+            }
+            // Older records may be marked out of 100; keep their own scale.
+            const score = (value! / part.weight) * exam.maxMarks;
+            await tx.examMark.upsert({
+              where: { examId_studentProfileId: key },
+              update: { score, enteredBy: actorId },
+              create: { ...key, score, enteredBy: actorId },
+            });
+          }
+          await tx.exam.update({
+            where: { id: exam.id },
+            data: {
+              weightPct: part.weight,
+              ...(date !== undefined && { date: date ? new Date(date) : null }),
+              // Students see the final mark only once results are published.
+              ...(sent.length && { status: 'COMPLETED', ...(part.key !== 'final' && { released: true }) }),
+            },
+          });
+        }
+        await recompute(tx, courseId, semesterId, ids);
+      },
+      { timeout: 30_000 },
+    );
+    await this.trace('save-marks', courseId, actorId, { semesterId, students: dto.marks.length });
+    return this.sheet(courseId, semesterId);
+  }
+
+  /** Moves a subject's results one step; only this subject and semester are touched. */
+  async advance(courseId: string, semesterId: string, action: SheetAction, actorId: string) {
+    const step = STEPS[action];
+    if (!step) throw new BadRequestException('Unknown action');
+    const now = new Date();
+    const { count } = await this.prisma.assessmentGrade.updateMany({
+      where: { courseId, semesterId, status: { in: step.from } },
+      data: {
+        status: step.to,
+        ...(action === 'approve' && { approvedBy: actorId, approvedAt: now }),
+        ...(action === 'publish' && { publishedBy: actorId, publishedAt: now }),
+      },
+    });
+    if (!count) throw new BadRequestException('There are no results ready for this step');
+    if (action === 'publish') {
+      await this.prisma.exam.updateMany({
+        where: { courseId, semesterId },
+        data: { released: true, releasedAt: now, releasedBy: actorId },
+      });
+    }
+    await this.trace(action, courseId, actorId, { semesterId, count });
+    return { updated: count };
+  }
+
+  async distribution() {
+    const [parts, policy] = await Promise.all([
+      components(this.prisma),
+      this.prisma.registrationPolicy.findUnique({ where: { id: 'default' } }),
+    ]);
+    return {
+      ...Object.fromEntries(parts.map((p) => [p.key, p.weight])),
+      supplementaryCap: policy?.supplementaryMaxScore ?? null,
+    };
+  }
+
+  async saveDistribution(dto: DistributionDto, actorId: string) {
+    if (dto.assessment + dto.midterm + dto.final !== 100) {
+      throw new BadRequestException('The three parts must add up to 100');
+    }
+    for (const part of await components(this.prisma)) {
+      const weight = dto[part.key];
+      await this.prisma.examTemplate.update({
+        where: { id: part.templateId },
+        data: { weightPct: weight, maxMarks: weight, label: part.label, active: true },
+      });
+    }
+    if (dto.supplementaryCap !== undefined) {
+      const data = { supplementaryMaxScore: dto.supplementaryCap };
+      await this.prisma.registrationPolicy.upsert({ where: { id: 'default' }, update: data, create: data });
+    }
+    await this.trace('distribution', 'default', actorId, { ...dto });
+    return dto;
+  }
+
+  /** Students who have not passed this subject in any attempt. */
+  private async notPassed(courseId: string) {
+    const results = await this.prisma.assessmentGrade.findMany({
+      where: { courseId, status: 'PUBLISHED' },
+      select: { studentProfileId: true, points: true },
+    });
+    const passed = new Set(results.filter((r) => r.points > 0).map((r) => r.studentProfileId));
+    return new Set(results.filter((r) => !passed.has(r.studentProfileId)).map((r) => r.studentProfileId));
+  }
+
+  /** Students registered for the subject that semester, plus anyone holding a result for it. */
+  private async roster(courseId: string, semesterId: string) {
+    return this.prisma.studentProfile.findMany({
+      where: {
+        OR: [
+          { enrollments: { some: { courseId, semesterId, status: { in: STUDIED } } } },
+          { grades: { some: { courseId, semesterId } } },
+        ],
+      },
+      select: { id: true, studentId: true, user: { select: { firstName: true, lastName: true } } },
+      orderBy: { studentId: 'asc' },
+    });
+  }
+
+  private async trace(action: string, entityId: string, userId: string, meta: Record<string, string | number | null>) {
+    await this.audit.record({ userId, action: `exams.sheet.${action}`, entityType: 'MarkSheet', entityId, meta });
+  }
+}

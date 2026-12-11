@@ -23,7 +23,7 @@ type PrismaExam = Prisma.ExamGetPayload<{
 }>;
 
 import { programCourses, studentCurriculum } from '../academics/curriculum.util';
-import { gradeBands, gradeFor } from '../academics/results.util';
+import { bestAttempts, earnedCredits, gpa, gradeBands, gradeFor, publishedResults } from '../academics/results.util';
 
 @Injectable()
 export class ExamsService {
@@ -492,9 +492,10 @@ let entered = 0;
       })
       .sort((a, b) => a.name.localeCompare(b.name));
 
-    const totalCredits = semesters.reduce((a, s) => a + s.creditsEarned, 0);
-    const totalPoints = semesters.reduce((a, s) => a + (s.gpa * s.creditsEarned), 0);
-    const cgpa = totalCredits > 0 ? Math.round((totalPoints / totalCredits) * 100) / 100 : 0;
+    // The same figures as the transcript: each course counts once, at its best attempt.
+    const results = await publishedResults(this.prisma, [studentProfileId]);
+    const totalCredits = earnedCredits(results);
+    const cgpa = gpa(bestAttempts(results)) ?? 0;
 
     const standing = this.academicStanding(cgpa);
 

@@ -22,6 +22,7 @@ function toDateStr(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 import { programCourses } from '../academics/curriculum.util';
+import { components, ensureExam, recompute } from '../exams/mark-components';
 
 @Injectable()
 export class LecturerPortalService {
@@ -129,8 +130,13 @@ export class LecturerPortalService {
   async timetable(userId: string) {
     const courseIds = await this.myCourseIds(userId);
     const slots = await this.prisma.timetableSlot.findMany({
-      where: { courseId: { in: courseIds } },
+      // Own classes only: another lecturer may teach another section of the same course.
+      where: {
+        OR: [{ lecturerId: userId }, { lecturerId: null, courseId: { in: courseIds } }],
+        AND: { OR: [{ semesterId: null }, { semester: { status: { notIn: ['COMPLETED', 'CLOSED'] } } }] },
+      },
       include: {
+        section: { select: { name: true, batch: { select: { code: true } } } },
         course: { select: { id: true, code: true, title: true } },
         room: { select: { id: true, code: true, name: true } },
         semester: { select: { id: true, name: true } },
@@ -700,28 +706,14 @@ export class LecturerPortalService {
     });
     if (!program) throw new NotFoundException('Program not found');
 
-    let exam = await this.prisma.exam.findFirst({
-      where: { courseId: query.courseId, templateId: template.id },
-      select: { id: true, title: true, type: true, maxMarks: true, status: true },
-    });
-    if (!exam) {
-      exam = await this.prisma.exam.create({
-        data: {
-          title: `${course.code} — ${template.label}`,
-          type: template.type,
-          courseId: course.id,
-          maxMarks: template.maxMarks,
-          weightPct: template.weightPct ?? 0,
-          status: 'DRAFT',
-          createdBy: userId,
-          templateId: template.id,
-        },
-        select: { id: true, title: true, type: true, maxMarks: true, status: true },
-      });
-    }
+    const component = (await components(this.prisma)).find((c) => c.type === template.type);
+    if (!component) throw new BadRequestException('Marks are entered as assessments, mid-term or final exam');
+    const semester = await this.prisma.semester.findFirst({ where: { isActive: true } });
+    if (!semester) throw new BadRequestException('There is no active semester to enter marks for');
+    const exam = await ensureExam(this.prisma, course.id, semester.id, component, userId);
 
     const enrollments = await this.prisma.studentEnrollment.findMany({
-      where: { courseId: course.id, status: 'REGISTERED', studentProfile: { programId: query.programId } },
+      where: { courseId: course.id, semesterId: semester.id, status: 'REGISTERED', studentProfile: { programId: query.programId } },
       include: {
         studentProfile: { include: { user: { select: { id: true, firstName: true, lastName: true } } } },
       },
@@ -733,7 +725,7 @@ export class LecturerPortalService {
     });
     const markByStudent = new Map(marks.map((m) => [m.studentProfileId, m]));
     return {
-      exam,
+      exam: { id: exam.id, title: exam.title, type: exam.type, maxMarks: exam.maxMarks, status: exam.status },
       course: { id: course.id, code: course.code, title: course.title },
       program,
       roster: enrollments.map((e) => ({
@@ -799,6 +791,18 @@ export class LecturerPortalService {
       throw new BadRequestException(`Score cannot exceed max marks (${exam.maxMarks})`);
     }
 
+    const locked = exam.semesterId
+      ? await this.prisma.assessmentGrade.count({
+          where: {
+            courseId: exam.courseId,
+            semesterId: exam.semesterId,
+            studentProfileId: { in: dto.marks.map((m) => m.studentProfileId) },
+            status: { not: 'DRAFT' },
+          },
+        })
+      : 0;
+    if (locked) throw new BadRequestException('Results have been submitted, so these marks can no longer change');
+
     let entered = 0;
     for (const m of dto.marks) {
       await this.prisma.examMark.upsert({
@@ -819,6 +823,10 @@ export class LecturerPortalService {
       });
     } else if (isFinal && exam.status === 'DRAFT') {
       await this.prisma.exam.update({ where: { id: examId }, data: { status: 'IN_PROGRESS' } });
+    }
+
+    if (exam.semesterId) {
+      await recompute(this.prisma, exam.courseId, exam.semesterId, dto.marks.map((m) => m.studentProfileId));
     }
 
     await this.audit.record({ userId, action: 'exams.enter-marks', entityType: 'Exam', entityId: examId, meta: { entered, released: !isFinal } });

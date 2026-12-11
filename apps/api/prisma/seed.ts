@@ -306,18 +306,16 @@ async function seedExaminations() {
   const actorId = registrar?.id ?? undefined;
 
   // Standard exam types managed by admin — shared across every faculty and course.
-  const templateDefs: { type: ExamType; label: string; description: string; maxMarks: number; weightPct: number }[] = [
-    { type: ExamType.FINAL, label: 'Final Exam', description: 'End-of-semester examination', maxMarks: 100, weightPct: 50 },
-    { type: ExamType.MIDTERM, label: 'Mid-term Exam', description: 'Mid-semester examination', maxMarks: 50, weightPct: 20 },
-    { type: ExamType.PRACTICAL, label: 'Practical Exam', description: 'Practical / lab-based assessment', maxMarks: 50, weightPct: 15 },
-    { type: ExamType.CAT, label: 'CAT', description: 'Continuous assessment test', maxMarks: 30, weightPct: 10 },
-    { type: ExamType.ATTENDANCE, label: 'Attendance', description: 'Class attendance component', maxMarks: 5, weightPct: 5 },
+  const templateDefs = [
+    { type: ExamType.CONTINUOUS_ASSESSMENT, label: 'Assessments', description: 'Coursework, quizzes and tests', maxMarks: 30, weightPct: 30, active: true },
+    { type: ExamType.MIDTERM, label: 'Mid-term', description: 'Mid-semester examination', maxMarks: 20, weightPct: 20, active: true },
+    { type: ExamType.FINAL, label: 'Final exam', description: 'End of semester examination', maxMarks: 50, weightPct: 50, active: true },
   ];
   for (const t of templateDefs) {
     await prisma.examTemplate.upsert({
       where: { type: t.type },
-      update: { label: t.label, description: t.description, maxMarks: t.maxMarks, weightPct: t.weightPct, active: true },
-      create: { type: t.type, label: t.label, description: t.description, maxMarks: t.maxMarks, weightPct: t.weightPct, active: true },
+      update: {},
+      create: t,
     });
   }
 

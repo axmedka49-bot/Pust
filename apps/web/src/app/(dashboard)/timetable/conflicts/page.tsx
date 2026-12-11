@@ -10,27 +10,13 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
 
-function typeVariant(t: string) {
-  switch (t) {
-    case 'LECTURER':
-      return 'default' as const;
-    case 'ROOM':
-      return 'secondary' as const;
-    default:
-      return 'destructive' as const;
-  }
-}
-
-function typeLabel(t: string) {
-  switch (t) {
-    case 'LECTURER':
-      return 'Lecturer conflict';
-    case 'ROOM':
-      return 'Room conflict';
-    default:
-      return 'Student cohort conflict';
-  }
-}
+const TYPES: Record<string, string> = {
+  ROOM: 'Room conflict',
+  LECTURER: 'Lecturer conflict',
+  STUDENT: 'Student clash',
+  CAPACITY: 'Room too small',
+  AVAILABILITY: 'Lecturer unavailable',
+};
 
 export default function TimetableConflictsPage() {
   const [semesterId, setSemesterId] = useState('');
@@ -47,7 +33,7 @@ export default function TimetableConflictsPage() {
     <div className="space-y-6">
       <PageHeading
         title="Conflicts"
-        description="Sessions that overlap a room, a lecturer or a shared student cohort."
+        description="Double bookings, student clashes, small rooms and unavailable lecturers."
         backHref="/timetable"
         backLabel="Timetable"
         actions={
@@ -112,10 +98,10 @@ export default function TimetableConflictsPage() {
               {list.map((c, i) => (
                 <div key={i} className="flex items-start justify-between gap-3 rounded-md border px-3 py-2 text-sm">
                   <div>
-                    <span className="mr-2 font-medium">{typeLabel(c.type)}</span>
+                    <span className="mr-2 font-medium">{TYPES[c.type]}</span>
                     <span className="text-muted-foreground">{c.message}</span>
                   </div>
-                  <Badge variant={typeVariant(c.type)}>{c.type}</Badge>
+                  <Badge variant="secondary">{c.type}</Badge>
                 </div>
               ))}
             </CardContent>

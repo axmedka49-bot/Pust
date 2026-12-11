@@ -11,8 +11,10 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   Max,
   Min,
+  ArrayNotEmpty,
 } from 'class-validator';
 import { RoomType } from '@prisma/client';
 
@@ -103,11 +105,11 @@ export class AvailabilityCreateDto {
   dayOfWeek: number;
 
   @ApiProperty({ example: '08:00' })
-  @IsString()
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: '$property must be a time such as 09:30' })
   startTime: string;
 
   @ApiProperty({ example: '17:00' })
-  @IsString()
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: '$property must be a time such as 09:30' })
   endTime: string;
 
   @ApiPropertyOptional()
@@ -130,6 +132,11 @@ export class SlotCreateDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsUUID()
+  sectionId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
   roomId?: string;
 
   @ApiPropertyOptional()
@@ -144,11 +151,11 @@ export class SlotCreateDto {
   dayOfWeek: number;
 
   @ApiProperty({ example: '09:00' })
-  @IsString()
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: '$property must be a time such as 09:30' })
   startTime: string;
 
   @ApiProperty({ example: '10:30' })
-  @IsString()
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: '$property must be a time such as 09:30' })
   endTime: string;
 
   @ApiPropertyOptional({ description: 'For one-off dated sessions (exams etc)' })
@@ -181,6 +188,11 @@ export class SlotUpdateDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsUUID()
+  sectionId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
   roomId?: string;
 
   @ApiPropertyOptional()
@@ -197,12 +209,12 @@ export class SlotUpdateDto {
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsString()
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: '$property must be a time such as 09:30' })
   startTime?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsString()
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: '$property must be a time such as 09:30' })
   endTime?: string;
 
   @ApiPropertyOptional()
@@ -239,10 +251,26 @@ export class AutoScheduleDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsInt()
+  @Min(1)
+  @Max(7)
   sessionsPerCourse?: number;
 
   @ApiPropertyOptional()
   @IsOptional()
   @IsInt()
   minCapacity?: number;
+}
+
+export class TimetablePolicyDto {
+  @IsOptional() @IsBoolean() enforceRoomCapacity?: boolean;
+  @IsOptional() @IsBoolean() enforceLecturerAvailability?: boolean;
+  @IsOptional()
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: '$property must be a time such as 09:30' })
+  dayStart?: string;
+  @IsOptional()
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: '$property must be a time such as 09:30' })
+  dayEnd?: string;
+  @IsOptional() @IsInt() @Min(15) @Max(480) sessionMinutes?: number;
+  @IsOptional() @IsArray() @ArrayNotEmpty() @IsInt({ each: true }) @Min(1, { each: true }) @Max(7, { each: true })
+  teachingDays?: number[];
 }

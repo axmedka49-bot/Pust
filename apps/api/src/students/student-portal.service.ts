@@ -15,6 +15,8 @@ interface AssignmentFile {
 }
 import { bestAttempts, earnedCredits, gpa, publishedResults } from '../academics/results.util';
 
+import { transcriptPdf } from '../academics/transcript';
+
 @Injectable()
 export class StudentPortalService {
   constructor(
@@ -408,6 +410,11 @@ export class StudentPortalService {
       totalCredits,
       results: mapped,
     };
+  }
+
+  async transcriptPdf(userId: string) {
+    const profile = await this.profileFor(userId);
+    return transcriptPdf(this.prisma, profile.id);
   }
 
   async fees(userId: string) {

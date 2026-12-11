@@ -40,6 +40,7 @@ export interface TimetableSlot {
   notes: string | null;
   course: { id: string; code: string; title: string } | null;
   room: { id: string; code: string; name: string } | null;
+  section: { name: string; batch: { code: string } } | null;
   semester: { id: string; name: string } | null;
 }
 

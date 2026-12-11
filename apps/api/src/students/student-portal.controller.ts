@@ -17,6 +17,7 @@ import { join } from 'path';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permission } from '@university-erp/shared';
 import { StudentPortalService } from './student-portal.service';
+import { sendPdf } from '../academics/transcript';
 import { Permissions } from '../common/decorators/permissions.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 
@@ -102,6 +103,13 @@ export class StudentPortalController {
   @ApiOperation({ summary: 'Transcript with computed GPA' })
   transcript(@CurrentUser('id') userId: string) {
     return this.portal.transcript(userId);
+  }
+
+  @Get('transcript/pdf')
+  @Permissions(Permission.VIEW_OWN_RECORDS)
+  @ApiOperation({ summary: 'Transcript as a PDF' })
+  async transcriptPdf(@CurrentUser('id') userId: string, @Res() res: Response) {
+    sendPdf(res, 'transcript.pdf', await this.portal.transcriptPdf(userId));
   }
 
   @Get('fees')

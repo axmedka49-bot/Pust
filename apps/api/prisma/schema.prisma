@@ -1573,13 +1573,17 @@ model LecturerAvailability {
 model TimetableSlot {
   id         String    @id @default(uuid())
   semesterId String?
-  semester   Semester? @relation(fields: [semesterId], references: [id], onDelete: SetNull)
+  semester   Semester? @relation(fields: [semesterId], references: [id], onDelete: Restrict)
   courseId   String?
-  course     Course?   @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  course     Course?   @relation(fields: [courseId], references: [id], onDelete: Restrict)
   roomId     String?
-  room       Room?     @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  room       Room?     @relation(fields: [roomId], references: [id], onDelete: Restrict)
   lecturerId String?
   lecturer   User?     @relation(fields: [lecturerId], references: [id], onDelete: SetNull)
+
+  /// Empty means the whole course; otherwise only this section attends.
+  sectionId String?
+  section   BatchSection? @relation(fields: [sectionId], references: [id], onDelete: Restrict)
 
   dayOfWeek Int
   startTime String
@@ -1588,7 +1592,9 @@ model TimetableSlot {
   title     String?
   notes     String?
   createdAt DateTime  @default(now())
+  updatedAt DateTime  @default(now()) @updatedAt
 
+  @@index([sectionId])
   @@index([semesterId])
   @@index([courseId])
   @@index([roomId])
@@ -1733,10 +1739,45 @@ model AssessmentGrade {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  versions ResultVersion[]
+
   @@unique([studentProfileId, courseId, semesterId])
   @@index([studentProfileId])
   @@index([courseId])
   @@map("assessment_grades")
+}
+
+enum ResultChangeKind {
+  CORRECTION
+  SUPPLEMENTARY
+}
+
+enum ResultChangeStatus {
+  PENDING
+  APPLIED
+  REJECTED
+}
+
+/// A requested change to a published result, with the values before and after it.
+model ResultVersion {
+  id          String             @id @default(uuid())
+  gradeId     String
+  grade       AssessmentGrade    @relation(fields: [gradeId], references: [id], onDelete: Restrict)
+  version     Int
+  kind        ResultChangeKind
+  status      ResultChangeStatus @default(PENDING)
+  reason      String
+  examDate    DateTime?
+  previous    Json
+  proposed    Json
+  requestedBy String
+  decidedBy   String?
+  decidedAt   DateTime?
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @default(now()) @updatedAt
+
+  @@unique([gradeId, version])
+  @@map("result_versions")
 }
 
 // --------------------------------------------------------------------------
@@ -1800,7 +1841,8 @@ model BatchSection {
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
 
-  students StudentProfile[]
+  students       StudentProfile[]
+  timetableSlots TimetableSlot[]
 
   @@unique([batchId, name])
   @@map("batch_sections")
@@ -1892,6 +1934,8 @@ model RegistrationPolicy {
   /// Attempts allowed per course, the first included; 0 means no limit.
   maxCourseAttempts         Int      @default(3)
   allowPassedRetake         Boolean  @default(false)
+  /// Highest total a supplementary exam can give; empty means no limit.
+  supplementaryMaxScore     Int?
   updatedAt                 DateTime @default(now()) @updatedAt
 
   @@map("registration_policies")
@@ -1999,4 +2043,18 @@ enum AttemptType {
   REGULAR
   CARRYOVER
   RETAKE
+}
+
+model TimetablePolicy {
+  id                          String   @id @default("default")
+  enforceRoomCapacity         Boolean  @default(true)
+  enforceLecturerAvailability Boolean  @default(true)
+  dayStart                    String   @default("08:00")
+  dayEnd                      String   @default("17:00")
+  sessionMinutes              Int      @default(90)
+  /// 1 = Monday ... 7 = Sunday.
+  teachingDays                Int[]    @default([1, 2, 3, 4, 5])
+  updatedAt                   DateTime @default(now()) @updatedAt
+
+  @@map("timetable_policies")
 }

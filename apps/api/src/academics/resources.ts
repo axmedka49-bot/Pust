@@ -384,7 +384,8 @@ export const RESOURCES: Record<string, ResourceDef> = {
     filters: ['batchId'],
     validate: validateSection,
     inUse: async (id, prisma) =>
-      blockedBy(await prisma.studentProfile.count({ where: { sectionId: id } }), 'students'),
+      blockedBy(await prisma.studentProfile.count({ where: { sectionId: id } }), 'students') ??
+      blockedBy(await prisma.timetableSlot.count({ where: { sectionId: id } }), 'timetable classes'),
   },
   categories: {
     model: 'courseCategory',

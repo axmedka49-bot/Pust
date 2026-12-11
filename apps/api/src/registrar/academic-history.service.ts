@@ -3,12 +3,18 @@ import { PrismaService } from '../prisma/prisma.service';
 import { StudentStandingService } from '../students/student-standing.service';
 import { bestAttempts, earnedCredits, gpa, publishedResults } from '../academics/results.util';
 
+import { transcriptPdf } from '../academics/transcript';
+
 @Injectable()
 export class AcademicHistoryService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly standing: StudentStandingService,
   ) {}
+
+  transcript(studentProfileId: string) {
+    return transcriptPdf(this.prisma, studentProfileId);
+  }
 
   /** Registrar-facing academic record for any student (profile, transcript, enrolment). */
   async history(studentProfileId: string) {

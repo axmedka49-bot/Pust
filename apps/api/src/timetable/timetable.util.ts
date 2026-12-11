@@ -22,14 +22,8 @@ export function overlaps(aStart: string, aEnd: string, bStart: string, bEnd: str
   return a1 < b2 && b1 < a2;
 }
 
-export function generateTimeSlots(startHour: number, endHour: number, stepMin = 60): string[] {
-  const times: string[] = [];
-  for (let m = startHour * 60; m + stepMin <= endHour * 60; m += stepMin) {
-    const h = Math.floor(m / 60);
-    const min = m % 60;
-    times.push(`${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`);
-  }
-  return times;
+export function toTime(minutes: number): string {
+  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 }
 
 export function dayLabel(day: number): string {

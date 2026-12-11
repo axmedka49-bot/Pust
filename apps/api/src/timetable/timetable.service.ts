@@ -1,21 +1,24 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { Course, Room } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { ConflictsService } from './conflicts.service';
-import { DAYS, dayLabel, generateTimeSlots, toMinutes } from './timetable.util';
-import { AutoScheduleDto } from './dto/timetable.dto';
+import { ConflictsService, sessionInclude } from './conflicts.service';
+import { AutoScheduleDto, TimetablePolicyDto } from './dto/timetable.dto';
+import { lockTimetable } from './slots.service';
+import { clashes, limits, Session } from './timetable.rules';
+import { DAYS, dayLabel, toMinutes, toTime } from './timetable.util';
 
-interface ExistingSlot {
-  id: string;
-  dayOfWeek: number;
-  startTime: string;
-  endTime: string;
-  roomId: string | null;
-  lecturerId: string | null;
-  courseId: string | null;
-  date: Date | null;
+export interface ViewFilters {
+  semesterId?: string;
+  sectionId?: string;
+  lecturerId?: string;
+  roomId?: string;
+  programId?: string;
 }
+
+type Slot = Prisma.TimetableSlotGetPayload<{ include: typeof sessionInclude }>;
+
+const order: Prisma.TimetableSlotOrderByWithRelationInput[] = [{ dayOfWeek: 'asc' }, { startTime: 'asc' }];
 
 @Injectable()
 export class TimetableViewService {
@@ -24,6 +27,33 @@ export class TimetableViewService {
     private readonly audit: AuditService,
     private readonly conflicts: ConflictsService,
   ) {}
+
+  /** Everything the timetable screens need to fill their filters and forms. */
+  async options() {
+    const [semesters, courses, rooms, lecturers, sections, programs] = await Promise.all([
+      this.prisma.semester.findMany({
+        select: { id: true, name: true, status: true },
+        orderBy: { startDate: 'desc' },
+      }),
+      this.prisma.course.findMany({
+        where: { active: true },
+        select: { id: true, code: true, title: true },
+        orderBy: { code: 'asc' },
+      }),
+      this.prisma.room.findMany({
+        where: { active: true },
+        select: { id: true, code: true, name: true, capacity: true },
+        orderBy: { code: 'asc' },
+      }),
+      this.lecturers().then((r) => r.data),
+      this.prisma.batchSection.findMany({
+        select: { id: true, name: true, batch: { select: { code: true } } },
+        orderBy: [{ batch: { code: 'asc' } }, { name: 'asc' }],
+      }),
+      this.prisma.program.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } }),
+    ]);
+    return { semesters, courses, rooms, lecturers, sections, programs };
+  }
 
   async lecturers() {
     const users = await this.prisma.user.findMany({
@@ -34,86 +64,153 @@ export class TimetableViewService {
     return { data: users };
   }
 
-  // ------------------------------------------------------------------- Weekly
-  async weekly(semesterId?: string) {
-    const semester = semesterId ? await this.prisma.semester.findUnique({ where: { id: semesterId } }) : null;
-    const slotRows = await this.prisma.timetableSlot.findMany({
-      where: semesterId ? { semesterId } : {},
-      include: { course: true, room: true, lecturer: { select: { id: true, firstName: true, lastName: true } } },
-      orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
-    });
+  policy() {
+    return this.conflicts.policy();
+  }
 
-    const monday = this.startOfMonday(new Date());
-    const times = [...new Set(slotRows.map((s) => s.startTime))].sort();
-    const days = DAYS.slice(0, 5).map((d) => {
-      const date = new Date(monday);
-      date.setDate(monday.getDate() + (d.value - 1));
-      return {
+  async savePolicy(dto: TimetablePolicyDto, actorId: string) {
+    const current = await this.conflicts.policy();
+    const sent = Object.fromEntries(Object.entries(dto).filter(([, v]) => v !== undefined));
+    const next = { ...current, ...sent };
+    if (next.dayStart >= next.dayEnd) throw new BadRequestException('The teaching day must end after it starts');
+    if (toMinutes(next.dayEnd) - toMinutes(next.dayStart) < next.sessionMinutes) {
+      throw new BadRequestException('One class does not fit into the teaching day');
+    }
+    const policy = await this.prisma.timetablePolicy.update({ where: { id: 'default' }, data: sent });
+    await this.audit.record({
+      userId: actorId,
+      action: 'timetable.policy.update',
+      entityType: 'TimetablePolicy',
+      entityId: 'default',
+      meta: sent as Prisma.InputJsonObject,
+    });
+    return policy;
+  }
+
+  /** Narrows the timetable to what one semester, section, lecturer, room or program sees. */
+  private async where(f: ViewFilters): Promise<Prisma.TimetableSlotWhereInput> {
+    const and: Prisma.TimetableSlotWhereInput[] = [];
+    if (f.semesterId) and.push({ OR: [{ semesterId: f.semesterId }, { semesterId: null }] });
+    if (f.lecturerId) and.push({ lecturerId: f.lecturerId });
+    if (f.roomId) and.push({ roomId: f.roomId });
+
+    // A section or program also attends the whole-course classes of its courses.
+    const attended = async (student: Prisma.StudentProfileWhereInput) => {
+      const rows = await this.prisma.studentEnrollment.findMany({
+        where: { status: 'REGISTERED', studentProfile: student, semesterId: f.semesterId || undefined },
+        select: { courseId: true },
+        distinct: ['courseId'],
+      });
+      return rows.map((r) => r.courseId);
+    };
+    if (f.sectionId) {
+      const courses = await attended({ sectionId: f.sectionId });
+      and.push({ OR: [{ sectionId: f.sectionId }, { sectionId: null, courseId: { in: courses } }] });
+    }
+    if (f.programId) {
+      const courses = await attended({ programId: f.programId });
+      and.push({
+        OR: [
+          { section: { batch: { programId: f.programId } } },
+          { sectionId: null, courseId: { in: courses } },
+        ],
+      });
+    }
+    return { AND: and };
+  }
+
+  async weekly(filters: ViewFilters) {
+    const [semester, slots, policy] = await Promise.all([
+      filters.semesterId
+        ? this.prisma.semester.findUnique({ where: { id: filters.semesterId }, select: { id: true, name: true } })
+        : null,
+      this.prisma.timetableSlot.findMany({
+        where: { AND: [await this.where(filters), { date: null }] },
+        include: sessionInclude,
+        orderBy: order,
+      }),
+      this.conflicts.policy(),
+    ]);
+    const shown = new Set([...policy.teachingDays, ...slots.map((s) => s.dayOfWeek)]);
+    return {
+      semester,
+      times: [...new Set(slots.map((s) => s.startTime))].sort(),
+      days: DAYS.filter((d) => shown.has(d.value)).map((d) => ({
         day: d.value,
         label: d.label,
-        date: date.toISOString().slice(0, 10),
-        slots: slotRows.filter(
-          (s) => (s.date === null && s.dayOfWeek === d.value) || (s.date !== null && this.sameDate(s.date, date)),
-        ),
-      };
-    });
-
-    return {
-      semester: semester ? { id: semester.id, name: semester.name } : null,
-      times,
-      days,
+        slots: slots.filter((s) => s.dayOfWeek === d.value),
+      })),
     };
   }
 
-  // ----------------------------------------------------------------- Calendar
-  async calendar(year: number, month: number) {
+  /** A month of classes: weekly ones within their semester, and dated ones. */
+  async calendar(year: number, month: number, filters: ViewFilters) {
+    if (!(year >= 2000 && year <= 2100 && month >= 1 && month <= 12)) {
+      throw new BadRequestException('Invalid month');
+    }
     const slots = await this.prisma.timetableSlot.findMany({
-      include: { course: true, room: true, lecturer: { select: { id: true, firstName: true, lastName: true } } },
+      where: await this.where(filters),
+      include: sessionInclude,
+      orderBy: order,
     });
-    const first = new Date(year, month - 1, 1);
-    const cursor = this.startOfMonday(first);
+    // Dates are handled in UTC throughout, as semester and class dates are stored.
+    const cursor = new Date(Date.UTC(year, month - 1, 1));
+    cursor.setUTCDate(cursor.getUTCDate() - ((cursor.getUTCDay() || 7) - 1));
+    const last = Date.UTC(year, month, 0);
     const weeks = [];
-
-    while (true) {
+    while (cursor.getTime() <= last) {
+      const start = cursor.toISOString().slice(0, 10);
       const days = [];
       for (let d = 1; d <= 7; d++) {
-        const date = new Date(cursor);
-        date.setDate(cursor.getDate() + (d - 1));
-        const iso = date.toISOString().slice(0, 10);
+        const iso = cursor.toISOString().slice(0, 10);
         days.push({
           date: iso,
-          inMonth: date.getFullYear() === year && date.getMonth() === month - 1,
           day: d,
-          slots: slots
-            .filter((s) => (s.date === null && s.dayOfWeek === d) || (s.date !== null && this.sameDate(s.date, date)))
-            .map((s) => this.eventShape(s)),
+          inMonth: cursor.getUTCMonth() === month - 1,
+          slots: slots.filter((s) => this.heldOn(s, iso, d)).map((s) => this.eventShape(s)),
         });
+        cursor.setUTCDate(cursor.getUTCDate() + 1);
       }
-      weeks.push({ start: cursor.toISOString().slice(0, 10), days });
-      cursor.setDate(cursor.getDate() + 7);
-      if (cursor.getMonth() > month - 1 || cursor.getFullYear() > year) break;
+      weeks.push({ start, days });
     }
-    return { year, month, weeks: weeks.slice(0, 6) };
+    return { year, month, weeks };
   }
 
-  // ------------------------------------------------------------- my schedule
+  private heldOn(s: Slot, iso: string, weekday: number) {
+    const day = (d: Date) => d.toISOString().slice(0, 10);
+    if (s.date) return day(s.date) === iso;
+    if (s.dayOfWeek !== weekday) return false;
+    return !s.semester || (day(s.semester.startDate) <= iso && iso <= day(s.semester.endDate));
+  }
+
+  /** The classes a student attends: their courses, their semesters, their section. */
   async mySchedule(userId: string) {
     const profile = await this.prisma.studentProfile.findUnique({ where: { userId }, include: { user: true } });
     if (!profile) throw new NotFoundException('No student profile for this account');
-    const enrollments = await this.prisma.studentEnrollment.findMany({
+    const registered = await this.prisma.studentEnrollment.findMany({
       where: { studentProfileId: profile.id, status: 'REGISTERED' },
-      select: { courseId: true },
+      select: { courseId: true, semesterId: true },
     });
-    const courseIds = enrollments.map((e) => e.courseId);
     const slots = await this.prisma.timetableSlot.findMany({
-      where: { courseId: { in: courseIds } },
-      include: { course: true, room: true, semester: true, lecturer: { select: { id: true, firstName: true, lastName: true } } },
-      orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
+      where: {
+        AND: [
+          { OR: [{ sectionId: null }, ...(profile.sectionId ? [{ sectionId: profile.sectionId }] : [])] },
+          {
+            OR: registered.map((r) => ({
+              courseId: r.courseId,
+              ...(r.semesterId && { OR: [{ semesterId: r.semesterId }, { semesterId: null }] }),
+            })),
+          },
+          // Finished semesters drop off the student's week.
+          { OR: [{ semesterId: null }, { semester: { status: { notIn: ['COMPLETED', 'CLOSED'] } } }] },
+        ],
+      },
+      include: sessionInclude,
+      orderBy: order,
     });
     return {
       student: { id: profile.id, studentId: profile.studentId, name: `${profile.user.firstName} ${profile.user.lastName}` },
-      weekly: this.groupByDay(slots.filter((s) => s.date === null)),
-      upcoming: slots.filter((s) => s.date !== null && s.date >= new Date()),
+      ...this.split(slots),
     };
   }
 
@@ -121,158 +218,168 @@ export class TimetableViewService {
     const user = await this.prisma.user.findUnique({ where: { id: lecturerId } });
     if (!user) throw new NotFoundException('Lecturer not found');
     const slots = await this.prisma.timetableSlot.findMany({
-      where: { lecturerId },
-      include: { course: true, room: true, semester: true, lecturer: { select: { id: true, firstName: true, lastName: true } } },
-      orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
+      where: {
+        lecturerId,
+        OR: [{ semesterId: null }, { semester: { status: { notIn: ['COMPLETED', 'CLOSED'] } } }],
+      },
+      include: sessionInclude,
+      orderBy: order,
     });
+    return { lecturer: { id: user.id, name: `${user.firstName} ${user.lastName}` }, ...this.split(slots) };
+  }
+
+  private split(slots: Slot[]) {
+    const today = new Date(new Date().toISOString().slice(0, 10));
+    const weekly = slots.filter((s) => s.date === null);
     return {
-      lecturer: { id: user.id, name: `${user.firstName} ${user.lastName}` },
-      weekly: this.groupByDay(slots.filter((s) => s.date === null)),
-      upcoming: slots.filter((s) => s.date !== null && s.date >= new Date()),
+      weekly: DAYS.map((d) => ({
+        day: d.value,
+        label: d.label,
+        slots: weekly.filter((s) => s.dayOfWeek === d.value),
+      })).filter((g) => g.slots.length),
+      upcoming: slots.filter((s) => s.date !== null && s.date >= today),
     };
   }
 
-  // ---------------------------------------------------------- auto scheduling
+  /**
+   * Places classes for a semester's courses into the first free time and the
+   * smallest room that fits, under the same rules as manual booking.
+   */
   async autoSchedule(dto: AutoScheduleDto, actorId?: string) {
     const semester = await this.prisma.semester.findUnique({ where: { id: dto.semesterId } });
     if (!semester) throw new NotFoundException('Semester not found');
-
-    const courses = dto.courseIds?.length
-      ? await this.prisma.course.findMany({ where: { id: { in: dto.courseIds }, active: true } })
-      : await this.prisma.course.findMany({ where: { active: true } });
-    const rooms = dto.roomIds?.length
-      ? await this.prisma.room.findMany({ where: { id: { in: dto.roomIds }, active: true } })
-      : await this.prisma.room.findMany({ where: { active: true } });
-    if (rooms.length === 0) throw new BadRequestException('No active rooms available for scheduling');
-
-    const sessionsPerCourse = dto.sessionsPerCourse ?? 1;
-    const minCapacity = dto.minCapacity ?? 10;
-    const existing: ExistingSlot[] = await this.prisma.timetableSlot.findMany();
-    const occupied = new Set<string>();
-    existing.forEach((s) => {
-      if (s.date === null) occupied.add(this.key(s.dayOfWeek, s.startTime, s.endTime, s.roomId));
-    });
-
-    const created: { id: string; day: string; start: string; end: string; room: string; course: string }[] = [];
-    const unresolved: { courseId: string; code: string; reason: string }[] = [];
-
-    for (const course of courses) {
-      const lecturerId = await this.resolveLecturer(course.id, dto.semesterId);
-      const courseSlots: { day: number; start: string; end: string }[] = [];
-      let placed = 0;
-
-      for (let s = 0; s < sessionsPerCourse; s++) {
-        const placement = await this.findPlacement(course, lecturerId, rooms, occupied, existing, courseSlots, minCapacity);
-        if (!placement) break;
-        const slot = await this.prisma.timetableSlot.create({
-          data: {
-            semesterId: dto.semesterId,
-            courseId: course.id,
-            roomId: placement.room.id,
-            lecturerId,
-            dayOfWeek: placement.day,
-            startTime: placement.start,
-            endTime: placement.end,
-          },
-        });
-        occupied.add(this.key(placement.day, placement.start, placement.end, placement.room.id));
-        courseSlots.push({ day: placement.day, start: placement.start, end: placement.end });
-        created.push({
-          id: slot.id,
-          day: dayLabel(placement.day),
-          start: placement.start,
-          end: placement.end,
-          room: placement.room.code,
-          course: course.code,
-        });
-        placed++;
-      }
-      if (placed < sessionsPerCourse) {
-        unresolved.push({ courseId: course.id, code: course.code, reason: 'No compatible room/time/lecturer combination' });
-      }
+    if (semester.status === 'COMPLETED' || semester.status === 'CLOSED') {
+      throw new BadRequestException(`${semester.name} is ${semester.status.toLowerCase()}`);
     }
+    const sessions = dto.sessionsPerCourse ?? 1;
+
+    const result = await this.prisma.$transaction(
+      async (tx) => {
+        await lockTimetable(tx);
+        const policy = await this.conflicts.policy(tx);
+        // Without a choice, only courses that someone is taking or teaching this semester.
+        const courses = await tx.course.findMany({
+          where: dto.courseIds?.length
+            ? { id: { in: dto.courseIds }, active: true }
+            : {
+                active: true,
+                OR: [
+                  { enrollments: { some: { semesterId: semester.id, status: 'REGISTERED' } } },
+                  { courseAssignments: { some: { semesterId: semester.id } } },
+                ],
+              },
+          orderBy: { code: 'asc' },
+        });
+        const rooms = await tx.room.findMany({
+          where: { active: true, id: dto.roomIds?.length ? { in: dto.roomIds } : undefined },
+          orderBy: [{ capacity: 'asc' }, { code: 'asc' }],
+        });
+        if (!rooms.length) throw new BadRequestException('No active rooms available for scheduling');
+
+        const existing = await tx.timetableSlot.findMany({ include: sessionInclude });
+        const placedSlots: Session[] = [...existing];
+        const context = await this.conflicts.context(
+          [...courses.map((c) => c.id), ...existing.map((s) => s.courseId)],
+          tx,
+        );
+        const created: { id: string; day: string; start: string; end: string; room: string; course: string }[] = [];
+        const unresolved: { courseId: string; code: string; reason: string }[] = [];
+
+        for (const course of courses) {
+          const days = new Set(
+            existing
+              .filter((s) => s.courseId === course.id && s.semesterId === semester.id && !s.date && !s.sectionId)
+              .map((s) => s.dayOfWeek),
+          );
+          let have = existing.filter(
+            (s) => s.courseId === course.id && s.semesterId === semester.id && !s.date && !s.sectionId,
+          ).length;
+          const assigned = await tx.courseAssignment.findFirst({
+            where: { courseId: course.id, semesterId: semester.id },
+          });
+          const students = context.registrations.filter(
+            (r) => r.courseId === course.id && (!r.semesterId || r.semesterId === semester.id),
+          ).length;
+
+          // The emptiest days first, so classes spread across the week.
+          while (have < sessions) {
+            const load = (d: number) => placedSlots.filter((s) => s.semesterId === semester.id && s.dayOfWeek === d).length;
+            const order = [...policy.teachingDays].sort(
+              (a, b) => Number(days.has(a)) - Number(days.has(b)) || load(a) - load(b) || a - b,
+            );
+            let found: Session | undefined;
+            search: for (const dayOfWeek of order) {
+              for (
+                let m = toMinutes(policy.dayStart);
+                m + policy.sessionMinutes <= toMinutes(policy.dayEnd);
+                m += policy.sessionMinutes
+              ) {
+                for (const room of rooms) {
+                  if (room.capacity < Math.max(students, dto.minCapacity ?? 0)) continue;
+                  const candidate: Session = {
+                    semesterId: semester.id,
+                    semester,
+                    courseId: course.id,
+                    course,
+                    sectionId: null,
+                    roomId: room.id,
+                    room,
+                    lecturerId: assigned?.lecturerId ?? null,
+                    dayOfWeek,
+                    startTime: toTime(m),
+                    endTime: toTime(m + policy.sessionMinutes),
+                    date: null,
+                  };
+                  if (limits(candidate, context).length) continue;
+                  if (placedSlots.some((other) => clashes(candidate, other, context).length)) continue;
+                  found = candidate;
+                  break search;
+                }
+              }
+            }
+            if (!found) break;
+            const slot = await tx.timetableSlot.create({
+              data: {
+                semesterId: semester.id,
+                courseId: course.id,
+                roomId: found.roomId,
+                lecturerId: found.lecturerId,
+                dayOfWeek: found.dayOfWeek,
+                startTime: found.startTime,
+                endTime: found.endTime,
+              },
+            });
+            placedSlots.push({ ...found, id: slot.id });
+            days.add(found.dayOfWeek);
+            have++;
+            created.push({
+              id: slot.id,
+              day: dayLabel(found.dayOfWeek),
+              start: found.startTime,
+              end: found.endTime,
+              room: found.room!.code,
+              course: course.code,
+            });
+          }
+          if (have < sessions) {
+            unresolved.push({ courseId: course.id, code: course.code, reason: 'No free time and large enough room' });
+          }
+        }
+        return { created, unresolved };
+      },
+      { timeout: 60_000 },
+    );
 
     await this.audit.record({
       userId: actorId,
       action: 'timetable.auto-schedule',
       entityType: 'TimetableSlot',
-      meta: { semesterId: dto.semesterId, created: created.length },
+      meta: { semesterId: semester.id, created: result.created.length },
     });
-    return { semester: { id: semester.id, name: semester.name }, createdCount: created.length, created, unresolved };
+    return { semester: { id: semester.id, name: semester.name }, createdCount: result.created.length, ...result };
   }
 
-  private async findPlacement(
-    course: Course,
-    lecturerId: string | null,
-    rooms: Room[],
-    occupied: Set<string>,
-    existing: ExistingSlot[],
-    courseSlots: { day: number; start: string; end: string }[],
-    minCapacity: number,
-  ): Promise<{ room: Room; day: number; start: string; end: string } | null> {
-    const times = generateTimeSlots(8, 17, 90);
-    const offset = (course.code.length + (course.credits ?? 3)) % 5;
-
-    for (let d = 1; d <= 5; d++) {
-      const day = ((d - 1 + offset) % 5) + 1;
-      for (const start of times) {
-        const end = this.addMinutes(start, 90);
-        if (courseSlots.some((c) => c.day === day && c.start === start)) continue;
-        if (lecturerId && !(await this.conflicts.lecturerAvailable(lecturerId, day, start, end))) continue;
-        if (lecturerId && this.lecturerBusy(existing, lecturerId, day, start, end)) continue;
-        if (await this.cohortConflict(course.id, day, start, end, existing)) continue;
-
-        for (const room of rooms) {
-          if (room.capacity < minCapacity) continue;
-          if (!occupied.has(this.key(day, start, end, room.id))) return { room, day, start, end };
-        }
-      }
-    }
-    return null;
-  }
-
-  private lecturerBusy(existing: ExistingSlot[], lecturerId: string, day: number, start: string, end: string): boolean {
-    return existing.some(
-      (s) => s.lecturerId === lecturerId && s.dayOfWeek === day && this.overlap(start, end, s.startTime, s.endTime),
-    );
-  }
-
-  private async cohortConflict(courseId: string, day: number, start: string, end: string, existing: ExistingSlot[]): Promise<boolean> {
-    for (const s of existing) {
-      if (s.dayOfWeek !== day) continue;
-      if (!this.overlap(start, end, s.startTime, s.endTime)) continue;
-      if (s.courseId && s.courseId !== courseId && (await this.conflicts.cohortOverlaps(courseId, s.courseId))) return true;
-    }
-    return false;
-  }
-
-  /** The lecturer assigned to the course for this semester, else the latest assignment. */
-  private async resolveLecturer(courseId: string, semesterId?: string): Promise<string | null> {
-    const latest = { semester: { startDate: 'desc' as const } };
-    const assigned =
-      (semesterId
-        ? await this.prisma.courseAssignment.findFirst({ where: { courseId, semesterId } })
-        : null) ?? (await this.prisma.courseAssignment.findFirst({ where: { courseId }, orderBy: latest }));
-    return assigned?.lecturerId ?? null;
-  }
-
-  // ------------------------------------------------------------------ helpers
-  private groupByDay(slots: { dayOfWeek: number; date: Date | null }[]) {
-    return DAYS.map((d) => ({ day: d.value, label: d.label, slots: slots.filter((s) => s.dayOfWeek === d.value) })).filter((g) => g.slots.length > 0);
-  }
-
-  private eventShape(s: {
-    id: string;
-    title: string | null;
-    startTime: string;
-    endTime: string;
-    dayOfWeek: number;
-    date: Date | null;
-    notes: string | null;
-    course: { code: string; title: string } | null;
-    room: { code: string } | null;
-    lecturer: { firstName: string; lastName: string } | null;
-  }) {
+  private eventShape(s: Slot) {
     return {
       id: s.id,
       title: s.title ?? s.course?.code ?? 'Session',
@@ -281,34 +388,9 @@ export class TimetableViewService {
       endTime: s.endTime,
       date: s.date ? s.date.toISOString().slice(0, 10) : null,
       room: s.room?.code ?? null,
+      section: s.section ? `${s.section.batch.code} ${s.section.name}` : null,
       lecturer: s.lecturer ? `${s.lecturer.firstName} ${s.lecturer.lastName}` : null,
       notes: s.notes,
     };
-  }
-
-  private key(day: number, start: string, end: string, roomId: string | null) {
-    return `${day}|${start}|${end}|${roomId ?? 'none'}`;
-  }
-
-  private overlap(aStart: string, aEnd: string, bStart: string, bEnd: string) {
-    return toMinutes(aStart) < toMinutes(bEnd) && toMinutes(bStart) < toMinutes(aEnd);
-  }
-
-  private addMinutes(t: string, mins: number): string {
-    const total = toMinutes(t) + mins;
-    return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
-  }
-
-  private startOfMonday(d: Date): Date {
-    const date = new Date(d);
-    const day = date.getDay();
-    const diff = day === 0 ? -6 : 1 - day;
-    date.setDate(date.getDate() + diff);
-    date.setHours(0, 0, 0, 0);
-    return date;
-  }
-
-  private sameDate(a: Date, b: Date): boolean {
-    return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
   }
 }

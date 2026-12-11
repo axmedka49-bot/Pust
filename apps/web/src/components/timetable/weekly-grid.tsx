@@ -14,8 +14,7 @@ export function TimetableGrid({ data }: { data: WeeklyView }) {
             <th className="w-24 border-b px-3 py-2 text-left font-medium text-muted-foreground">Time</th>
             {data.days.map((d) => (
               <th key={d.day} className="border-b px-3 py-2 text-left font-medium">
-                <div>{d.label}</div>
-                <div className="text-xs font-normal text-muted-foreground">{d.date}</div>
+                {d.label}
               </th>
             ))}
           </tr>
@@ -25,13 +24,14 @@ export function TimetableGrid({ data }: { data: WeeklyView }) {
             <tr key={t}>
               <td className="whitespace-nowrap border-b px-3 py-2 align-top font-mono text-xs text-muted-foreground">{t}</td>
               {data.days.map((d) => {
-                const slot = d.slots.find((s) => s.startTime === t);
+                const slots = d.slots.filter((s) => s.startTime === t);
                 return (
-                  <td key={d.day} className="border-b border-l px-1.5 py-1 align-top">
-                    {slot ? (
-                      <div className="rounded-md bg-primary/10 p-2">
+                  <td key={d.day} className="space-y-1 border-b border-l px-1.5 py-1 align-top">
+                    {slots.map((slot) => (
+                      <div key={slot.id} className="rounded-md bg-primary/10 p-2">
                         <div className="text-sm font-medium text-primary">
                           {slot.course?.code ?? slot.title ?? 'Session'}
+                          {slot.section ? ` · ${slot.section.batch.code} ${slot.section.name}` : ''}
                         </div>
                         <div className="mt-0.5 text-xs text-muted-foreground">
                           {slot.startTime}–{slot.endTime}
@@ -43,7 +43,7 @@ export function TimetableGrid({ data }: { data: WeeklyView }) {
                           </div>
                         ) : null}
                       </div>
-                    ) : null}
+                    ))}
                   </td>
                 );
               })}

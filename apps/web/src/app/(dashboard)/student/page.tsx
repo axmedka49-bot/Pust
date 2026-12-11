@@ -35,7 +35,7 @@ interface Feature {
 
 const FEATURES: Feature[] = [
   { title: 'Courses', description: 'Enrolled courses and materials', icon: BookOpen, href: '/student/courses' },
-  { title: 'Timetable', description: 'Weekly class schedule', icon: CalendarDays, href: '/timetable' },
+  { title: 'Timetable', description: 'Weekly class schedule', icon: CalendarDays, href: '/student/timetable' },
   { title: 'Attendance', description: 'Attendance records by course', icon: ClipboardCheck, href: '/student/attendance' },
   { title: 'Assignments', description: 'Tasks, due dates and submissions', icon: FileText, href: '/student/assignments' },
   { title: 'Results', description: 'Semester results per course', icon: GraduationCap, href: '/student/results' },

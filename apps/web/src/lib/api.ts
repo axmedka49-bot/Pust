@@ -69,6 +69,23 @@ export async function api<T = unknown>(
   return data as T;
 }
 
+/** Saves a file from an authenticated endpoint. */
+export async function download(path: string, filename: string, allowRefresh = true): Promise<void> {
+  const token = getAccessToken();
+  const res = await fetch(`${API_URL}${path}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    credentials: 'include',
+  });
+  if (res.status === 401 && allowRefresh && (await tryRefresh())) return download(path, filename, false);
+  if (!res.ok) throw new ApiError(res.status, `Download failed (${res.status})`, undefined);
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 function safeParse(text: string): unknown {
   try {
     return JSON.parse(text);

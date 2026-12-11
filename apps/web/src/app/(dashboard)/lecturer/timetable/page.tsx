@@ -11,10 +11,6 @@ import { PageHeading } from '@/components/page-heading';
 
 const DAY_LABELS = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
-function slotKey(s: TimetableSlot) {
-  return `${s.course?.code ?? ''}:${s.dayOfWeek}:${s.startTime}`;
-}
-
 export default function LecturerTimetablePage() {
   const { data, isLoading, isError, error } = useQuery({
     queryKey: ['lecturer-timetable'],
@@ -49,12 +45,13 @@ export default function LecturerTimetablePage() {
                       <TableHead>Day</TableHead>
                       <TableHead>Time</TableHead>
                       <TableHead>Course</TableHead>
+                      <TableHead>Section</TableHead>
                       <TableHead>Room</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {weekly.map((s) => (
-                      <TableRow key={slotKey(s)}>
+                      <TableRow key={s.id}>
                         <TableCell className="font-medium">{DAY_LABELS[s.dayOfWeek]}</TableCell>
                         <TableCell className="font-mono text-xs">
                           {s.startTime}–{s.endTime}
@@ -63,6 +60,7 @@ export default function LecturerTimetablePage() {
                           <span className="font-medium">{s.course?.code}</span>
                           <span className="ml-2 text-xs text-muted-foreground">{s.course?.title}</span>
                         </TableCell>
+                        <TableCell>{s.section ? `${s.section.batch.code} ${s.section.name}` : 'All'}</TableCell>
                         <TableCell>{s.room?.code ?? '—'}</TableCell>
                       </TableRow>
                     ))}

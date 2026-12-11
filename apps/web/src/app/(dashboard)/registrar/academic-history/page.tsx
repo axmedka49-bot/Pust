@@ -1,8 +1,11 @@
 'use client';
 
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { GraduationCap, BookOpen, FileText } from 'lucide-react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { download } from '@/lib/api';
+import { Button } from '@/components/ui/button';
+import { GraduationCap, BookOpen, Download, FileText } from 'lucide-react';
 import { academicHistory, type AcademicHistory } from '@/lib/registrar-api';
 import { listStudents } from '@/lib/students-api';
 import { PageHeading } from '@/components/page-heading';
@@ -69,6 +72,10 @@ export default function AcademicHistoryPage() {
 
 function HistoryView({ history }: { history: AcademicHistory }) {
   const s = history.student;
+  const pdf = useMutation({
+    mutationFn: () => download(`/api/v1/registrar/students/${s.id}/transcript`, `transcript-${s.studentId}.pdf`),
+    onError: (e: Error) => toast.error(e.message),
+  });
   return (
     <div className="space-y-6">
       <Card>
@@ -96,6 +103,9 @@ function HistoryView({ history }: { history: AcademicHistory }) {
             <FileText className="h-5 w-5" /> Transcript
           </CardTitle>
           <CardDescription>GPA {history.transcript.gpa} · {history.transcript.totalCredits} total credits</CardDescription>
+          <Button variant="outline" size="sm" className="w-fit" disabled={pdf.isPending} onClick={() => pdf.mutate()}>
+            <Download /> Download PDF
+          </Button>
         </CardHeader>
         <CardContent>
           <Table>

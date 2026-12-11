@@ -61,7 +61,7 @@ export default function TimetableSchedulingPage() {
             <Wand2 className="h-5 w-5" /> Auto-schedule
           </CardTitle>
           <CardDescription>
-            {lecturers.isLoading ? 'Loading lecturers…' : `${lecturers.data?.data.length ?? 0} lecturer(s) with availability configured`}
+            {lecturers.isLoading ? 'Loading lecturers…' : `${lecturers.data?.data.length ?? 0} lecturer(s). Courses use their assigned lecturer.`}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -97,7 +97,7 @@ export default function TimetableSchedulingPage() {
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <div className="space-y-2">
-              <Label>Courses (empty = all active)</Label>
+              <Label>Courses (empty = those registered or assigned this semester)</Label>
               {courses.isLoading ? (
                 <Skeleton className="h-32" />
               ) : (

@@ -60,11 +60,11 @@ export class RoomsService {
 
   async remove(id: string, actorId?: string) {
     await this.ensureExists(id);
-    try {
-      await this.prisma.room.delete({ where: { id } });
-    } catch {
-      throw new BadRequestException('Cannot delete a room that is referenced by timetable slots');
+    const used = await this.prisma.timetableSlot.count({ where: { roomId: id } });
+    if (used) {
+      throw new BadRequestException(`Cannot delete this room: ${used} class(es) use it. Mark it inactive instead.`);
     }
+    await this.prisma.room.delete({ where: { id } });
     await this.audit.record({ userId: actorId, action: 'timetable.room.delete', entityType: 'Room', entityId: id });
     return { removed: true };
   }

@@ -8,13 +8,14 @@ import { PageHeading } from '@/components/page-heading';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 
-const DAY_HEADERS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const DAY_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 function SlotChip({ s }: { s: CalendarEvent }) {
   return (
     <div className="truncate rounded bg-primary/10 px-1 py-0.5 text-[10px] leading-tight text-primary">
       {s.startTime} {s.title}
+      {s.section ? ` · ${s.section}` : ''}
       {s.room ? ` · ${s.room}` : ''}
     </div>
   );

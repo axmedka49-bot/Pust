@@ -3,8 +3,11 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DoorOpen, Plus, Trash2 } from 'lucide-react';
-import { listRooms, createRoom, deleteRoom, type Room } from '@/lib/timetable-api';
+import { listRooms, createRoom, updateRoom, deleteRoom, type Room } from '@/lib/timetable-api';
 import { PageHeading } from '@/components/page-heading';
+import { ConfirmDialog, type Confirmation } from '@/components/data/confirm-dialog';
+import { FormDialog } from '@/components/data/form-dialog';
+import type { Field } from '@/lib/academics';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -28,6 +31,15 @@ function typeColor(t: string) {
       return 'default' as const;
   }
 }
+
+const EDIT_FIELDS: Field[] = [
+  { name: 'name', label: 'Name', type: 'text', required: true },
+  { name: 'building', label: 'Building', type: 'text' },
+  { name: 'floor', label: 'Floor', type: 'text' },
+  { name: 'capacity', label: 'Capacity', type: 'number', required: true },
+  { name: 'type', label: 'Type', type: 'select', options: ROOM_TYPES, required: true },
+  { name: 'active', label: 'Available for booking', type: 'boolean' },
+];
 
 export default function TimetableRoomsPage() {
   const qc = useQueryClient();
@@ -55,7 +67,20 @@ export default function TimetableRoomsPage() {
     onError: (e) => setFeedback((e as Error).message),
   });
 
+  const [editing, setEditing] = useState<Room | null>(null);
+  const [confirm, setConfirm] = useState<Confirmation | null>(null);
+  const save = useMutation({
+    mutationFn: (v: Record<string, unknown>) =>
+      updateRoom(editing!.id, { ...v, capacity: Number(v.capacity) }),
+    onSuccess: () => {
+      setEditing(null);
+      setFeedback('Room saved.');
+      qc.invalidateQueries({ queryKey: ['timetable-rooms'] });
+    },
+  });
+
   const remove = useMutation({
+    onSettled: () => setConfirm(null),
     mutationFn: deleteRoom,
     onSuccess: () => qc.invalidateQueries({ queryKey: ['timetable-rooms'] }),
     onError: (e) => setFeedback((e as Error).message),
@@ -194,9 +219,23 @@ export default function TimetableRoomsPage() {
                       </div>
                     </TableCell>
                     <TableCell>
-                      <Button variant="ghost" size="sm" className="text-destructive" onClick={() => remove.mutate(r.id)} disabled={remove.isPending}>
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
+                      <div className="flex justify-end gap-1">
+                        <Button variant="ghost" size="sm" onClick={() => { save.reset(); setEditing(r); }}>
+                          Edit
+                        </Button>
+                        <Button variant="ghost" size="sm" className="text-destructive" aria-label={`Delete ${r.code}`}
+                          onClick={() =>
+                            setConfirm({
+                              title: `Delete room ${r.code}?`,
+                              description: 'Rooms that have classes cannot be deleted. Mark them inactive instead.',
+                              confirmLabel: 'Delete',
+                              destructive: true,
+                              run: () => remove.mutate(r.id),
+                            })
+                          }>
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -205,6 +244,17 @@ export default function TimetableRoomsPage() {
           )}
         </CardContent>
       </Card>
+      <FormDialog
+        open={Boolean(editing)}
+        title={`Edit room ${editing?.code ?? ''}`}
+        fields={EDIT_FIELDS}
+        record={editing as unknown as Record<string, unknown> & { id: string }}
+        pending={save.isPending}
+        error={save.isError ? (save.error as Error).message : null}
+        onClose={() => setEditing(null)}
+        onSubmit={(v) => save.mutate(v)}
+      />
+      <ConfirmDialog request={confirm} pending={remove.isPending} onClose={() => setConfirm(null)} />
     </div>
   );
 }

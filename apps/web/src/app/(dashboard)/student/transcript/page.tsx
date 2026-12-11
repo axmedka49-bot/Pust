@@ -1,7 +1,10 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
-import { Gauge } from 'lucide-react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { download } from '@/lib/api';
+import { Button } from '@/components/ui/button';
+import { Download, Gauge } from 'lucide-react';
 import { getMyTranscript } from '@/lib/student-portal-api';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -21,6 +24,10 @@ export default function StudentTranscriptPage() {
     queryKey: ['my-transcript'],
     queryFn: getMyTranscript,
   });
+  const pdf = useMutation({
+    mutationFn: () => download('/api/v1/students/me/transcript/pdf', 'transcript.pdf'),
+    onError: (e: Error) => toast.error(e.message),
+  });
 
   return (
     <div className="space-y-6">
@@ -30,6 +37,10 @@ export default function StudentTranscriptPage() {
         backHref="/student"
         backLabel="Dashboard"
       />
+
+      <Button variant="outline" disabled={pdf.isPending} onClick={() => pdf.mutate()}>
+        <Download /> Download PDF
+      </Button>
 
       <div className="grid gap-4 sm:grid-cols-3">
         <Card>

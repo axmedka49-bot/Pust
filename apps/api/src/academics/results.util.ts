@@ -68,7 +68,7 @@ export function outstandingResults(results: Result[], equivalencies: Equivalence
   return bestAttempts(results).filter((r) => !r.passed && !credited.has(r.courseId));
 }
 
-export async function gradeBands(prisma: PrismaService) {
+export async function gradeBands(prisma: Pick<PrismaService, 'gradeBand'>) {
   return prisma.gradeBand.findMany({ orderBy: { minScore: 'desc' } });
 }
 

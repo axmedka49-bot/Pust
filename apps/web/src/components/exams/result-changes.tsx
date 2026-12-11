@@ -1,0 +1,95 @@
+'use client';
+
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+
+interface Values {
+  assessment: number;
+  midterm: number;
+  final: number;
+  total: number;
+  grade: string | null;
+}
+
+export interface ResultChange {
+  id: string;
+  student: string;
+  kind: 'CORRECTION' | 'SUPPLEMENTARY';
+  status: 'PENDING' | 'APPLIED' | 'REJECTED';
+  reason: string;
+  examDate: string | null;
+  previous: Values;
+  proposed: Values;
+  requestedBy: string | null;
+  decidedBy: string | null;
+}
+
+const KIND = { CORRECTION: 'Correction', SUPPLEMENTARY: 'Supplementary exam' };
+const STATUS = { PENDING: 'Waiting for approval', APPLIED: 'Approved', REJECTED: 'Rejected' };
+
+const summary = (v: Values) => `${v.assessment} + ${v.midterm} + ${v.final} = ${v.total} (${v.grade ?? '—'})`;
+
+/** Every requested change to this subject's published results, newest first. */
+export function ResultChanges({
+  changes,
+  pending,
+  onDecide,
+}: {
+  changes: ResultChange[];
+  pending: boolean;
+  onDecide: (change: ResultChange, decision: 'approve' | 'reject') => void;
+}) {
+  if (!changes.length) return null;
+  return (
+    <Card className="overflow-hidden">
+      <h3 className="border-b p-3 font-medium">Changes to published results</h3>
+      <Table>
+        <TableHeader>
+          <TableRow className="bg-muted/50">
+            <TableHead>Student</TableHead>
+            <TableHead>Change</TableHead>
+            <TableHead>Before</TableHead>
+            <TableHead>Requested</TableHead>
+            <TableHead>Status</TableHead>
+            <TableHead><span className="sr-only">Actions</span></TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {changes.map((c) => (
+            <TableRow key={c.id}>
+              <TableCell>{c.student}</TableCell>
+              <TableCell>
+                {KIND[c.kind]}
+                {c.examDate && ` (${c.examDate})`}
+                <span className="block text-xs text-muted-foreground">{c.reason}</span>
+              </TableCell>
+              <TableCell className="text-sm">
+                {summary(c.previous)}
+                <span className="block font-medium">to {summary(c.proposed)}</span>
+              </TableCell>
+              <TableCell className="text-sm">{c.requestedBy ?? '—'}</TableCell>
+              <TableCell>
+                <Badge variant={c.status === 'PENDING' ? 'secondary' : c.status === 'APPLIED' ? 'default' : 'outline'}>
+                  {STATUS[c.status]}
+                </Badge>
+                {c.decidedBy && <span className="block text-xs text-muted-foreground">{c.decidedBy}</span>}
+              </TableCell>
+              <TableCell className="text-right">
+                {c.status === 'PENDING' && (
+                  <div className="flex justify-end gap-2">
+                    <Button size="sm" disabled={pending} onClick={() => onDecide(c, 'approve')}>Approve</Button>
+                    <Button size="sm" variant="outline" disabled={pending} onClick={() => onDecide(c, 'reject')}>
+                      Reject
+                    </Button>
+                  </div>
+                )}
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </Card>
+  );
+}
