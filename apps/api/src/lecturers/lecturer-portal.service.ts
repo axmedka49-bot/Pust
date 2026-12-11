@@ -23,6 +23,7 @@ function toDateStr(d: Date): string {
 }
 import { programCourses } from '../academics/curriculum.util';
 import { components, ensureExam, recompute } from '../exams/mark-components';
+import { ItemScoreInput, listItems, saveItemScores } from '../exams/assessment-items';
 
 @Injectable()
 export class LecturerPortalService {
@@ -724,7 +725,10 @@ export class LecturerPortalService {
       select: { studentProfileId: true, score: true, remarks: true },
     });
     const markByStudent = new Map(marks.map((m) => [m.studentProfileId, m]));
+    const items = component.key === 'assessment' ? await listItems(this.prisma, course.id, semester.id) : [];
     return {
+      items: items.map((i) => ({ id: i.id, name: i.name, maxMarks: i.maxMarks })),
+      assessmentMax: component.weight,
       exam: { id: exam.id, title: exam.title, type: exam.type, maxMarks: exam.maxMarks, status: exam.status },
       course: { id: course.id, code: course.code, title: course.title },
       program,
@@ -734,8 +738,23 @@ export class LecturerPortalService {
         name: `${e.studentProfile.user.firstName} ${e.studentProfile.user.lastName}`,
         score: markByStudent.get(e.studentProfileId)?.score ?? null,
         remarks: markByStudent.get(e.studentProfileId)?.remarks ?? null,
+        itemScores: Object.fromEntries(
+          items.map((i) => [i.id, i.scores.find((x) => x.studentProfileId === e.studentProfileId)?.score ?? null]),
+        ),
       })),
     };
+  }
+
+  async saveItemScores(examId: string, scores: ItemScoreInput[], userId: string) {
+    const exam = await this.prisma.exam.findUnique({ where: { id: examId } });
+    if (!exam?.semesterId) throw new NotFoundException('Exam not found');
+    await this.myCourse(userId, exam.courseId);
+    const semesterId = exam.semesterId;
+    await this.prisma.$transaction((tx) => saveItemScores(tx, exam.courseId, semesterId, scores, userId), {
+      timeout: 30_000,
+    });
+    await this.audit.record({ userId, action: 'exams.enter-item-points', entityType: 'Exam', entityId: examId, meta: { entered: scores.length } });
+    return { ok: true, entered: scores.length };
   }
 
   async examRoster(examId: string, userId: string) {
@@ -789,6 +808,14 @@ export class LecturerPortalService {
     }
     if (dto.marks.some((m) => m.score !== undefined && m.score > exam.maxMarks)) {
       throw new BadRequestException(`Score cannot exceed max marks (${exam.maxMarks})`);
+    }
+
+    if (
+      exam.type === 'CONTINUOUS_ASSESSMENT' &&
+      exam.semesterId &&
+      (await this.prisma.assessmentItem.count({ where: { courseId: exam.courseId, semesterId: exam.semesterId } }))
+    ) {
+      throw new BadRequestException('Enter points for each assessment item; the total is worked out for you');
     }
 
     const locked = exam.semesterId

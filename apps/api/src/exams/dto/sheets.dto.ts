@@ -13,8 +13,15 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
+
+export class SheetItemScoreDto {
+  @IsUUID() itemId!: string;
+  // null clears the points.
+  @ValidateIf((o) => o.score !== null) @IsNumber() @Min(0) score!: number | null;
+}
 
 export class SheetMarkDto {
   @IsUUID() studentProfileId!: string;
@@ -22,6 +29,12 @@ export class SheetMarkDto {
   @IsOptional() @IsNumber() @Min(0) assessment?: number | null;
   @IsOptional() @IsNumber() @Min(0) midterm?: number | null;
   @IsOptional() @IsNumber() @Min(0) final?: number | null;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => SheetItemScoreDto)
+  items?: SheetItemScoreDto[];
 }
 
 export class SaveSheetDto {
@@ -35,6 +48,12 @@ export class SaveSheetDto {
 
   @IsOptional() @IsString() midtermDate?: string;
   @IsOptional() @IsString() finalDate?: string;
+}
+
+export class AssessmentItemDto {
+  @IsUUID() semesterId!: string;
+  @IsString() @MinLength(1) @MaxLength(60) name!: string;
+  @IsNumber() @Min(0.5) @Max(100) maxMarks!: number;
 }
 
 export class DistributionDto {

@@ -22,7 +22,9 @@ interface Sheet {
   course: { id: string; code: string; title: string };
   semester: { id: string; name: string };
   components: { key: Part; label: string; max: number; date: string | null }[];
+  items: { id: string; name: string; maxMarks: number }[];
   rows: {
+    itemScores: Record<string, number | null>;
     studentProfileId: string;
     studentId: string;
     name: string;
@@ -58,11 +60,14 @@ const URL = '/api/v1/exams/sheets';
 
 export function MarkSheet({ courseId, semesterId, onBack }: { courseId: string; semesterId: string; onBack: () => void }) {
   const qc = useQueryClient();
-  // Only what has been typed; everything else shows the stored mark.
-  const [edits, setEdits] = useState<Record<string, Partial<Record<Part, string>>>>({});
+  // Only what has been typed; everything else shows the stored mark. Keyed by student, then by
+  // part name or assessment item id.
+  const [edits, setEdits] = useState<Record<string, Record<string, string>>>({});
   const [dates, setDates] = useState<{ midterm?: string; final?: string }>({});
   const [confirm, setConfirm] = useState<Confirmation | null>(null);
   const [change, setChange] = useState<ChangeForm | null>(null);
+  // null is closed; an item without an id is a new one.
+  const [item, setItem] = useState<{ id?: string; name?: string; maxMarks?: number } | null>(null);
 
   const query = useQuery({
     queryKey: ['mark-sheet', courseId, semesterId],
@@ -82,12 +87,18 @@ export function MarkSheet({ courseId, semesterId, onBack }: { courseId: string; 
     mutationFn: () => {
       // The dates travel with the marks, so a date-only change sends every row unchanged.
       const changed = Object.keys(edits).length ? Object.keys(edits) : query.data!.rows.filter((r) => !r.locked).map((r) => r.studentProfileId);
-      const marks = changed.map((studentProfileId) => ({
-        studentProfileId,
-        ...Object.fromEntries(
-          Object.entries(edits[studentProfileId] ?? {}).map(([k, v]) => [k, v === '' ? null : Number(v)]),
-        ),
-      }));
+      const marks = changed.map((studentProfileId) => {
+        const typed = Object.entries(edits[studentProfileId] ?? {}).map(
+          ([k, v]) => [k, v === '' ? null : Number(v)] as const,
+        );
+        const isItem = (key: string) => query.data!.items.some((i) => i.id === key);
+        const items = typed.filter(([k]) => isItem(k)).map(([itemId, score]) => ({ itemId, score }));
+        return {
+          studentProfileId,
+          ...Object.fromEntries(typed.filter(([k]) => !isItem(k))),
+          ...(items.length > 0 && { items }),
+        };
+      });
       return api(`${URL}/${courseId}`, {
         method: 'PUT',
         body: { semesterId, marks, midtermDate: dates.midterm, finalDate: dates.final },
@@ -133,6 +144,29 @@ export function MarkSheet({ courseId, semesterId, onBack }: { courseId: string; 
     },
   });
 
+  const saveItem = useMutation({
+    mutationFn: (values: Row) =>
+      api(`${URL}/${courseId}/items${item?.id ? `/${item.id}` : ''}`, {
+        method: item?.id ? 'PUT' : 'POST',
+        body: { semesterId, name: values.name, maxMarks: Number(values.maxMarks) },
+      }),
+    onSuccess: () => {
+      toast.success('Item saved');
+      setItem(null);
+      refresh();
+    },
+  });
+
+  const removeItem = useMutation({
+    mutationFn: (id: string) => api(`${URL}/${courseId}/items/${id}?semesterId=${semesterId}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      toast.success('Item removed');
+      refresh();
+    },
+    onError: (e: Error) => toast.error(e.message),
+    onSettled: () => setConfirm(null),
+  });
+
   const decide = useMutation({
     mutationFn: ({ id, decision }: { id: string; decision: string }) =>
       api<{ status: string; changed: boolean }>(`${URL}/changes/${id}/${decision}`, { method: 'POST' }),
@@ -150,12 +184,23 @@ export function MarkSheet({ courseId, semesterId, onBack }: { courseId: string; 
   const dirty = Object.keys(edits).length > 0 || Object.keys(dates).length > 0;
   const count = (status: string) => sheet.rows.filter((r) => r.status === status).length;
   const incomplete = sheet.rows.filter((r) => r.total === null).length;
+  const outside = (v: string | number, max: number) => v !== '' && !(Number(v) >= 0 && Number(v) <= max);
+  const limits = [
+    ...sheet.components.map((c) => ({ key: c.key as string, max: c.max })),
+    ...sheet.items.map((i) => ({ key: i.id, max: i.maxMarks })),
+  ];
   const invalid = Object.values(edits).some((row) =>
-    sheet.components.some((c) => {
-      const v = row[c.key];
-      return v !== undefined && v !== '' && !(Number(v) >= 0 && Number(v) <= c.max);
-    }),
+    limits.some((l) => row[l.key] !== undefined && outside(row[l.key], l.max)),
   );
+  const type = (studentProfileId: string, key: string, value: string) =>
+    setEdits((all) => ({ ...all, [studentProfileId]: { ...all[studentProfileId], [key]: value } }));
+
+  const assessmentMax = sheet.components.find((c) => c.key === 'assessment')!.max;
+  const itemTotal = sheet.items.reduce((sum, i) => sum + i.maxMarks, 0);
+  const openItem = (value: NonNullable<typeof item>) => {
+    saveItem.reset();
+    setItem(value);
+  };
 
   const step = (action: string, label: string, ready: number, description: string) => (
     <Button
@@ -211,6 +256,40 @@ export function MarkSheet({ courseId, semesterId, onBack }: { courseId: string; 
         ))}
       </Card>
 
+      <Card className="space-y-3 p-4 text-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="font-semibold">Assessment items</h3>
+          <span className="text-muted-foreground">
+            {sheet.items.length
+              ? `${itemTotal} of ${assessmentMax} marks set up`
+              : 'None: the assessment mark is typed as one number.'}
+          </span>
+          <Button size="sm" variant="outline" className="sm:ml-auto" onClick={() => openItem({})}>Add item</Button>
+        </div>
+        {sheet.items.length > 0 && itemTotal !== assessmentMax && (
+          <p className="text-destructive">
+            The items must add up to {assessmentMax} before any assessment mark counts.
+          </p>
+        )}
+        {sheet.items.map((i) => (
+          <div key={i.id} className="flex items-center gap-2 border-t pt-2">
+            <span>{i.name}</span>
+            <span className="text-muted-foreground">out of {i.maxMarks}</span>
+            <Button size="sm" variant="ghost" className="ml-auto" onClick={() => openItem(i)}>Edit</Button>
+            <Button size="sm" variant="ghost" onClick={() =>
+              setConfirm({
+                title: `Remove ${i.name}?`,
+                description: 'The points lecturers entered for it are deleted.',
+                confirmLabel: 'Remove',
+                run: () => removeItem.mutate(i.id),
+              })
+            }>
+              Remove
+            </Button>
+          </div>
+        ))}
+      </Card>
+
       <Card className="overflow-hidden">
         {!sheet.rows.length ? (
           <EmptyState message="No students are registered for this subject in this semester." />
@@ -235,20 +314,39 @@ export function MarkSheet({ courseId, semesterId, onBack }: { courseId: string; 
                   </TableCell>
                   {sheet.components.map((c) => {
                     const value = edits[r.studentProfileId]?.[c.key] ?? r.scores[c.key] ?? '';
-                    const bad = value !== '' && !(Number(value) >= 0 && Number(value) <= c.max);
+                    const bad = outside(value, c.max);
+                    const itemised = c.key === 'assessment' && sheet.items.length > 0;
                     return (
                       <TableCell key={c.key}>
                         {r.locked ? (
-                          r.scores[c.key] ?? '—'
+                          <>
+                            {r.scores[c.key] ?? '—'}
+                            {itemised && (
+                              <span className="block text-xs text-muted-foreground">
+                                {sheet.items.map((i) => `${i.name} ${r.itemScores[i.id] ?? '—'}`).join(', ')}
+                              </span>
+                            )}
+                          </>
+                        ) : itemised ? (
+                          <div className="space-y-1">
+                            <span className="font-medium">{r.scores[c.key] ?? '—'}</span>
+                            {sheet.items.map((i) => {
+                              const points = edits[r.studentProfileId]?.[i.id] ?? r.itemScores[i.id] ?? '';
+                              return (
+                                <label key={i.id} className="flex items-center justify-between gap-2 text-xs">
+                                  <span className="text-muted-foreground">{i.name} / {i.maxMarks}</span>
+                                  <Input type="number" min={0} max={i.maxMarks} step="any" className="h-8 w-20"
+                                    value={points} aria-label={`${i.name} for ${r.name}`}
+                                    aria-invalid={outside(points, i.maxMarks)}
+                                    onChange={(e) => type(r.studentProfileId, i.id, e.target.value)} />
+                                </label>
+                              );
+                            })}
+                          </div>
                         ) : (
                           <Input type="number" min={0} max={c.max} step="any" className="w-24" value={value}
                             aria-label={`${c.label} for ${r.name}`} aria-invalid={bad}
-                            onChange={(e) =>
-                              setEdits((all) => ({
-                                ...all,
-                                [r.studentProfileId]: { ...all[r.studentProfileId], [c.key]: e.target.value },
-                              }))
-                            } />
+                            onChange={(e) => type(r.studentProfileId, c.key, e.target.value)} />
                         )}
                         {bad && <span className="block text-xs text-destructive">0 to {c.max}</span>}
                       </TableCell>
@@ -329,7 +427,21 @@ export function MarkSheet({ courseId, semesterId, onBack }: { courseId: string; 
         onSubmit={(values) => change && requestChange.mutate({ form: change, values })}
       />
 
-      <ConfirmDialog request={confirm} pending={advance.isPending || decide.isPending} onClose={() => setConfirm(null)} />
+      <FormDialog
+        open={Boolean(item)}
+        title={item?.id ? 'Edit assessment item' : 'Add assessment item'}
+        fields={[
+          { name: 'name', label: 'Name, for example Quiz or Attendance', type: 'text', required: true },
+          { name: 'maxMarks', label: `Marks (all items together: ${assessmentMax})`, type: 'number', required: true },
+        ]}
+        record={item?.id ? { id: item.id, name: item.name, maxMarks: item.maxMarks } : null}
+        pending={saveItem.isPending}
+        error={saveItem.isError ? (saveItem.error as Error).message : null}
+        onClose={() => setItem(null)}
+        onSubmit={(values) => saveItem.mutate(values)}
+      />
+
+      <ConfirmDialog request={confirm} pending={advance.isPending || decide.isPending || removeItem.isPending} onClose={() => setConfirm(null)} />
     </div>
   );
 }

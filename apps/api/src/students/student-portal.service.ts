@@ -387,9 +387,30 @@ export class StudentPortalService {
         status: m.exam.status,
       });
     }
+    const items = await this.prisma.assessmentItemScore.findMany({
+      where: { studentProfileId: profile.id },
+      include: {
+        item: {
+          include: {
+            course: { select: { code: true, title: true } },
+            semester: { select: { name: true } },
+          },
+        },
+      },
+      orderBy: [{ item: { course: { code: 'asc' } } }, { item: { createdAt: 'asc' } }],
+    });
+
     return {
       studentId: profile.studentId,
       courses: [...byCourse.values()],
+      assessmentItems: items.map((s) => ({
+        id: s.itemId,
+        course: `${s.item.course.code} ${s.item.course.title}`,
+        semester: s.item.semester.name,
+        name: s.item.name,
+        score: s.score,
+        maxMarks: s.item.maxMarks,
+      })),
     };
   }
 

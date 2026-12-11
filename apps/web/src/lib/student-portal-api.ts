@@ -147,8 +147,16 @@ export interface MyExamMarksCourse {
   course: { id: string; code: string; title: string };
   exams: MyExamMark[];
 }
+export interface MyAssessmentItem {
+  id: string;
+  course: string;
+  semester: string;
+  name: string;
+  score: number;
+  maxMarks: number;
+}
 export const getMyExamMarks = () =>
-  api<{ studentId: string; courses: MyExamMarksCourse[] }>('/api/v1/students/me/exam-marks');
+  api<{ studentId: string; courses: MyExamMarksCourse[]; assessmentItems: MyAssessmentItem[] }>('/api/v1/students/me/exam-marks');
 export const getMyTranscript = () =>
   api<{ studentId: string; name: string; program: string | null; gpa: string; totalCredits: number; results: ResultItem[] }>(
     '/api/v1/students/me/transcript',

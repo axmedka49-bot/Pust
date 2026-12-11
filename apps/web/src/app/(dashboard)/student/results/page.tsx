@@ -131,6 +131,37 @@ export default function StudentResultsPage() {
           )}
         </CardContent>
       </Card>
+
+      {Boolean(examMarks.data?.assessmentItems?.length) && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Assessment points</CardTitle>
+            <CardDescription>Quizzes, assignments and other work, as your lecturers enter them.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Course</TableHead>
+                  <TableHead>Semester</TableHead>
+                  <TableHead>Item</TableHead>
+                  <TableHead className="text-right">Points</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {examMarks.data!.assessmentItems.map((i) => (
+                  <TableRow key={i.id}>
+                    <TableCell className="font-medium">{i.course}</TableCell>
+                    <TableCell className="text-muted-foreground">{i.semester}</TableCell>
+                    <TableCell>{i.name}</TableCell>
+                    <TableCell className="text-right tabular-nums">{i.score} / {i.maxMarks}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

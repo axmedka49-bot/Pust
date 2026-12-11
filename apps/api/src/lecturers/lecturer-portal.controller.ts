@@ -8,6 +8,7 @@ import { CreateAssignmentDto, UpdateAssignmentDto } from '../assignments/dto/ass
 import {
   GradeSubmissionPortalDto,
   SaveAttendanceDto,
+  SaveItemScoresDto,
   SaveMarksPortalDto,
   SendMessageDto,
 } from './dto/lecturer-portal.dto';
@@ -217,6 +218,17 @@ export class LecturerPortalController {
     @CurrentUser('id') userId?: string,
   ) {
     return this.portal.saveMarks(examId, dto, userId ?? '');
+  }
+
+  @Post('grade-entry/exams/:examId/items')
+  @Permissions(Permission.MANAGE_RESULTS)
+  @ApiOperation({ summary: 'Enter points for the assessment items' })
+  saveItems(
+    @Param('examId', ParseUUIDPipe) examId: string,
+    @Body() dto: SaveItemScoresDto,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.portal.saveItemScores(examId, dto.scores, userId);
   }
 
   @Get('courses/:courseId/progress')

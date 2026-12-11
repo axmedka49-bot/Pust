@@ -3,12 +3,14 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ClipboardList, Save } from 'lucide-react';
+import { toast } from 'sonner';
 import {
   getGradeEntryTemplates,
   getGradeEntryPrograms,
   getGradeEntryProgramCourses,
   getGradeEntrySession,
   saveExamMarks,
+  saveItemScores,
 } from '@/lib/lecturer-api';
 import { PageHeading } from '@/components/page-heading';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -63,9 +65,22 @@ export default function GradeEntryPage() {
     setRemarks(r);
   }, [session.data?.exam.id]);
 
+  // Points typed against assessment items, keyed by student then item.
+  const [points, setPoints] = useState<Record<string, string>>({});
+  useEffect(() => setPoints({}), [templateId, programId, courseId]);
+  const items = session.data?.items ?? [];
+
   const save = useMutation({
     mutationFn: () =>
-      saveExamMarks(
+      items.length
+        ? saveItemScores(
+            session.data!.exam.id,
+            Object.entries(points).map(([key, v]) => {
+              const [studentProfileId, itemId] = key.split(':');
+              return { studentProfileId, itemId, score: v === '' ? null : Number(v) };
+            }),
+          )
+        : saveExamMarks(
         session.data!.exam.id,
         (session.data?.roster ?? []).map((r) => ({
           studentProfileId: r.studentProfileId,
@@ -76,7 +91,10 @@ export default function GradeEntryPage() {
           remarks: remarks[r.studentProfileId] !== undefined ? remarks[r.studentProfileId] : r.remarks ?? undefined,
         })),
       ),
+    onError: (e: Error) => toast.error(e.message),
     onSuccess: () => {
+      toast.success('Marks saved');
+      setPoints({});
       qc.invalidateQueries({ queryKey: ['lecturer-grade-session'] });
       qc.invalidateQueries({ queryKey: ['lecturer-overview'] });
     },
@@ -95,7 +113,7 @@ export default function GradeEntryPage() {
         actions={
           <Button
             onClick={() => save.mutate()}
-            disabled={!session.data || save.isPending}
+            disabled={!session.data || save.isPending || (items.length > 0 && !Object.keys(points).length)}
           >
             {save.isPending ? 'Saving…' : (<><Save className="mr-2 h-4 w-4" /> Save marks</>)}
           </Button>
@@ -208,8 +226,17 @@ export default function GradeEntryPage() {
                 <TableRow>
                   <TableHead>Student</TableHead>
                   <TableHead>ID</TableHead>
-                  <TableHead className="w-36">Score / {maxMarks}</TableHead>
-                  <TableHead>Remarks</TableHead>
+                  {items.length ? (
+                    <>
+                      {items.map((i) => <TableHead key={i.id}>{i.name} / {i.maxMarks}</TableHead>)}
+                      <TableHead>Total / {session.data!.assessmentMax}</TableHead>
+                    </>
+                  ) : (
+                    <>
+                      <TableHead className="w-36">Score / {maxMarks}</TableHead>
+                      <TableHead>Remarks</TableHead>
+                    </>
+                  )}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -217,26 +244,59 @@ export default function GradeEntryPage() {
                   <TableRow key={r.studentProfileId}>
                     <TableCell className="font-medium">{r.name}</TableCell>
                     <TableCell className="font-mono text-xs text-muted-foreground">{r.studentId}</TableCell>
-                    <TableCell>
-                      <input
-                        type="number"
-                        min={0}
-                        max={maxMarks}
-                        value={marks[r.studentProfileId] ?? ''}
-                        placeholder="—"
-                        onChange={(e) => setMarks((p) => ({ ...p, [r.studentProfileId]: e.target.value }))}
-                        className="h-9 w-28 rounded-md border border-input bg-background px-3 text-sm"
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <input
-                        type="text"
-                        value={remarks[r.studentProfileId] ?? ''}
-                        placeholder="Remarks…"
-                        onChange={(e) => setRemarks((p) => ({ ...p, [r.studentProfileId]: e.target.value }))}
-                        className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                      />
-                    </TableCell>
+                    {items.length ? (
+                      <>
+                        {items.map((i) => {
+                          const key = `${r.studentProfileId}:${i.id}`;
+                          return (
+                            <TableCell key={i.id}>
+                              <input
+                                type="number"
+                                min={0}
+                                max={i.maxMarks}
+                                step="any"
+                                aria-label={`${i.name} for ${r.name}`}
+                                value={points[key] ?? r.itemScores?.[i.id] ?? ''}
+                                placeholder="—"
+                                onChange={(e) => setPoints((p) => ({ ...p, [key]: e.target.value }))}
+                                className="h-9 w-20 rounded-md border border-input bg-background px-3 text-sm"
+                              />
+                            </TableCell>
+                          );
+                        })}
+                        <TableCell className="tabular-nums">
+                          {Math.round(
+                            items.reduce(
+                              (sum, i) => sum + Number(points[`${r.studentProfileId}:${i.id}`] ?? r.itemScores?.[i.id] ?? 0),
+                              0,
+                            ) * 100,
+                          ) / 100}
+                        </TableCell>
+                      </>
+                    ) : (
+                      <>
+                        <TableCell>
+                          <input
+                            type="number"
+                            min={0}
+                            max={maxMarks}
+                            value={marks[r.studentProfileId] ?? ''}
+                            placeholder="—"
+                            onChange={(e) => setMarks((p) => ({ ...p, [r.studentProfileId]: e.target.value }))}
+                            className="h-9 w-28 rounded-md border border-input bg-background px-3 text-sm"
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <input
+                            type="text"
+                            value={remarks[r.studentProfileId] ?? ''}
+                            placeholder="Remarks…"
+                            onChange={(e) => setRemarks((p) => ({ ...p, [r.studentProfileId]: e.target.value }))}
+                            className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                          />
+                        </TableCell>
+                      </>
+                    )}
                   </TableRow>
                 ))}
               </TableBody>

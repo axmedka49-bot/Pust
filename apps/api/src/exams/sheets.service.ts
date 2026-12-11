@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { GradeStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { changeItem, listItems, saveItemScores } from './assessment-items';
 import { componentExams, components, ensureExam, outOf, recompute } from './mark-components';
 import { DistributionDto, SaveSheetDto } from './dto/sheets.dto';
 
@@ -71,13 +72,14 @@ export class SheetsService {
       this.prisma.semester.findUnique({ where: { id: semesterId }, select: { id: true, name: true } }),
     ]);
     if (!course || !semester) throw new NotFoundException('Subject or semester not found');
-    const [parts, exams, students, grades, versions, notPassed] = await Promise.all([
+    const [parts, exams, students, grades, versions, notPassed, items] = await Promise.all([
       components(this.prisma),
       componentExams(this.prisma, courseId, semesterId),
       this.roster(courseId, semesterId),
       this.prisma.assessmentGrade.findMany({ where: { courseId, semesterId } }),
       this.prisma.resultVersion.findMany({ where: { grade: { courseId, semesterId } }, orderBy: { createdAt: 'desc' } }),
       this.notPassed(courseId),
+      listItems(this.prisma, courseId, semesterId),
     ]);
     const users = await this.prisma.user.findMany({
       where: { id: { in: versions.flatMap((v) => [v.requestedBy, v.decidedBy ?? v.requestedBy]) } },
@@ -96,6 +98,7 @@ export class SheetsService {
         max: p.weight,
         date: exams.get(p.type)?.date?.toISOString().slice(0, 10) ?? null,
       })),
+      items: items.map((i) => ({ id: i.id, name: i.name, maxMarks: i.maxMarks })),
       rows: students.map((s) => {
         const grade = grades.find((g) => g.studentProfileId === s.id);
         const scores = Object.fromEntries(
@@ -110,6 +113,9 @@ export class SheetsService {
           studentId: s.studentId,
           name: `${s.user.firstName} ${s.user.lastName}`,
           scores,
+          itemScores: Object.fromEntries(
+            items.map((i) => [i.id, i.scores.find((x) => x.studentProfileId === s.id)?.score ?? null]),
+          ),
           total: grade?.total ?? null,
           grade: grade?.grade ?? null,
           status: grade?.status ?? null,
@@ -156,6 +162,11 @@ export class SheetsService {
         });
         if (locked) throw new BadRequestException('Marks cannot change once a result is submitted. Return it first');
 
+        const itemised = await tx.assessmentItem.count({ where: { courseId, semesterId } });
+        if (itemised && dto.marks.some((m) => m.assessment !== undefined)) {
+          throw new BadRequestException('The assessment mark is totalled from its items');
+        }
+
         for (const part of parts) {
           const sent = dto.marks.filter((m) => m[part.key] !== undefined);
           const date = part.key === 'midterm' ? dto.midtermDate : part.key === 'final' ? dto.finalDate : undefined;
@@ -189,11 +200,29 @@ export class SheetsService {
             },
           });
         }
+        const points = dto.marks.flatMap((m) =>
+          (m.items ?? []).map((i) => ({ itemId: i.itemId, score: i.score, studentProfileId: m.studentProfileId })),
+        );
+        if (points.length) await saveItemScores(tx, courseId, semesterId, points, actorId);
         await recompute(tx, courseId, semesterId, ids);
       },
       { timeout: 30_000 },
     );
     await this.trace('save-marks', courseId, actorId, { semesterId, students: dto.marks.length });
+    return this.sheet(courseId, semesterId);
+  }
+
+  async changeItem(
+    courseId: string,
+    semesterId: string,
+    itemId: string | null,
+    input: { name: string; maxMarks: number } | null,
+    actorId: string,
+  ) {
+    await this.prisma.$transaction((tx) => changeItem(tx, courseId, semesterId, itemId, input, actorId), {
+      timeout: 30_000,
+    });
+    await this.trace('items', courseId, actorId, { semesterId, name: input?.name ?? null, maxMarks: input?.maxMarks ?? null });
     return this.sheet(courseId, semesterId);
   }
 

@@ -1,17 +1,4 @@
-import {
-  ArrayNotEmpty,
-  IsArray,
-  IsDateString,
-  IsIn,
-  IsInt,
-  IsNotEmpty,
-  IsNumber,
-  IsOptional,
-  IsString,
-  Max,
-  Min,
-  ValidateNested,
-} from 'class-validator';
+import { ArrayNotEmpty, IsArray, IsDateString, IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, Max, Min, ValidateNested, IsUUID, ValidateIf } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export const ATTENDANCE_STATUSES = ['PRESENT', 'LATE', 'ABSENT', 'EXCUSED'] as const;
@@ -84,4 +71,18 @@ export class SendMessageDto {
   @IsString()
   @IsNotEmpty()
   body!: string;
+}
+export class ItemScoreDto {
+  @IsUUID() itemId!: string;
+  @IsUUID() studentProfileId!: string;
+  // null clears the points.
+  @ValidateIf((o) => o.score !== null) @IsNumber() @Min(0) score!: number | null;
+}
+
+export class SaveItemScoresDto {
+  @IsArray()
+  @ArrayNotEmpty()
+  @ValidateNested({ each: true })
+  @Type(() => ItemScoreDto)
+  scores!: ItemScoreDto[];
 }

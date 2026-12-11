@@ -182,6 +182,7 @@ model StudentProfile {
   curriculumId String?
   curriculum   ProgramCurriculum?   @relation(fields: [curriculumId], references: [id], onDelete: Restrict)
   progressions StudentProgression[]
+  assessmentScores AssessmentItemScore[]
   sectionId    String?
   section      BatchSection?        @relation(fields: [sectionId], references: [id], onDelete: SetNull)
   shiftId      String?
@@ -425,6 +426,7 @@ model Course {
   departmentInfo   Department?     @relation(fields: [departmentId], references: [id], onDelete: SetNull)
 
   enrollments       StudentEnrollment[]
+  assessmentItems   AssessmentItem[]
   assignments       Assignment[]
   attendance        AttendanceRecord[]
   curriculumEntries CurriculumCourse[]
@@ -1400,6 +1402,7 @@ model Semester {
   createdAt            DateTime       @default(now())
 
   progressionRunsFrom ProgressionRun[]        @relation("runFrom")
+  assessmentItems     AssessmentItem[]
   progressionRunsTo   ProgressionRun[]        @relation("runTo")
   startingBatches     Batch[]                 @relation("batchStartingSemester")
   studentEnrollments  StudentEnrollment[]
@@ -2057,4 +2060,36 @@ model TimetablePolicy {
   updatedAt                   DateTime @default(now()) @updatedAt
 
   @@map("timetable_policies")
+}
+
+/// What a subject's assessment mark is made of in one semester: quizzes, assignments and so on.
+model AssessmentItem {
+  id         String   @id @default(uuid())
+  courseId   String
+  course     Course   @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  semesterId String
+  semester   Semester @relation(fields: [semesterId], references: [id], onDelete: Restrict)
+  name       String
+  maxMarks   Float
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  scores AssessmentItemScore[]
+
+  @@unique([courseId, semesterId, name])
+  @@map("assessment_items")
+}
+
+model AssessmentItemScore {
+  itemId           String
+  item             AssessmentItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  studentProfileId String
+  studentProfile   StudentProfile @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
+  score            Float
+  enteredBy        String?
+  updatedAt        DateTime       @updatedAt
+
+  @@id([itemId, studentProfileId])
+  @@index([studentProfileId])
+  @@map("assessment_item_scores")
 }

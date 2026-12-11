@@ -1,6 +1,6 @@
 # Academic Management Module: analysis and development plan
 
-Status: **approved; phases 1–11 built** (end-to-end tested through the API), phase 12 to do. Phase 10 covers three-part marking (assessments 30, mid-term 20, final 50), one mark sheet per subject, supplementary exams, approved corrections to published results with their history, and PDF transcripts. Phase 11 covers six academic reports on screen, in Excel and in PDF: semester enrolment, semester results, course results, outstanding failed courses, progression decisions and batch performance. Last updated 11 December 2026.
+Status: **approved; phases 1–11 built** (end-to-end tested through the API), phase 12 in progress. Phase 10 covers three-part marking (assessments 30, mid-term 20, final 50), one mark sheet per subject, supplementary exams, approved corrections to published results with their history, and PDF transcripts. Phase 11 covers six academic reports on screen, in Excel and in PDF: semester enrolment, semester results, course results, outstanding failed courses, progression decisions and batch performance. Last updated 11 December 2026.
 
 ## 1. What exists today
 
@@ -74,7 +74,13 @@ erDiagram
 
 Rules for every table: UUID primary key, `createdAt` and `updatedAt`, indexed foreign keys, unique business keys. Academic history is never hard-deleted: reference data is deactivated (`archivedAt`), and foreign keys from history use `Restrict`.
 
-Still open from phase 2: finer permissions, HOD and Examination Officer roles, faculty and department scoping, and keeping edited role permissions on re-seed.
+Phase 12 security fixes so far: the old exam and exam-template routes are removed (any lecturer could approve and publish all grades through them); lecturers no longer open any student's record or manage other courses' assignments; only a Super Admin can create or change a Super Admin; sign-in routes are rate limited; re-seeding keeps edited role permissions.
+
+Assessment items (added during phase 12): the office sets the items of a subject's assessment mark per semester (`assessment_items`, `assessment_item_scores`), lecturers enter points, and the total counts without approval once every item has points and the items add up to the assessment part.
+
+Phase 12 also removed a second assignment submit route that let students overwrite submitted work, and limited lecturers to the submission files of their own courses. All end-to-end suites and the production build pass. Left in phase 12: a click-through in the browser, and the item below.
+
+Still open from phase 2: finer permissions, HOD and Examination Officer roles, and faculty and department scoping.
 
 Prisma has no model factories. Seeders plus small test factory functions will cover that requirement.
 

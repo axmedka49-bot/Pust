@@ -225,6 +225,8 @@ export interface GradeEntrySession {
   course: { id: string; code: string; title: string };
   program: { id: string; code: string; name: string };
   roster: ExamRosterRow[];
+  items: { id: string; name: string; maxMarks: number }[];
+  assessmentMax: number;
 }
 
 export interface ExamRow {
@@ -242,6 +244,7 @@ export interface ExamRosterRow {
   name: string;
   score: number | null;
   remarks: string | null;
+  itemScores?: Record<string, number | null>;
 }
 
 export interface ProgressStudent {
@@ -358,6 +361,12 @@ export const saveExamMarks = (examId: string, marks: { studentProfileId: string;
   api<{ ok: boolean; entered: number }>(`/api/v1/lecturers/me/grade-entry/exams/${examId}/marks`, {
     method: 'POST',
     body: { marks },
+  });
+
+export const saveItemScores = (examId: string, scores: { itemId: string; studentProfileId: string; score: number | null }[]) =>
+  api<{ ok: boolean; entered: number }>(`/api/v1/lecturers/me/grade-entry/exams/${examId}/items`, {
+    method: 'POST',
+    body: { scores },
   });
 
 export const getCourseProgress = (courseId: string) =>
