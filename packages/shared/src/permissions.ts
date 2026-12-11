@@ -32,6 +32,7 @@ export const Permission = {
   MANAGE_ASSIGNMENTS: 'assignments.manage',
   MANAGE_RESULTS: 'results.manage',
   VIEW_RESULTS: 'results.view',
+  APPROVE_RESULTS: 'results.approve',
 
   // Reporting
   VIEW_REPORTS: 'reports.view',
@@ -44,6 +45,13 @@ export const Permission = {
 } as const;
 
 export type PermissionKey = (typeof Permission)[keyof typeof Permission];
+
+const AREA_PERMISSIONS: readonly PermissionKey[] = [
+  Permission.VIEW_STUDENT_RECORDS,
+  Permission.VIEW_RESULTS,
+  Permission.APPROVE_RESULTS,
+  Permission.VIEW_ACADEMIC_REPORTS,
+];
 
 /** Role -> permission matrix. Central permission matrix for RBAC. */
 export const ROLE_PERMISSIONS: Record<RoleKey, readonly PermissionKey[]> = {
@@ -61,6 +69,7 @@ export const ROLE_PERMISSIONS: Record<RoleKey, readonly PermissionKey[]> = {
     Permission.MANAGE_EXAMS,
     Permission.MANAGE_RESULTS,
     Permission.VIEW_RESULTS,
+    Permission.APPROVE_RESULTS,
     Permission.MANAGE_ASSIGNMENTS,
     Permission.MANAGE_FINANCE,
     Permission.MANAGE_HR,
@@ -81,6 +90,7 @@ export const ROLE_PERMISSIONS: Record<RoleKey, readonly PermissionKey[]> = {
     Permission.MANAGE_EXAMS,
     Permission.MANAGE_RESULTS,
     Permission.VIEW_RESULTS,
+    Permission.APPROVE_RESULTS,
     Permission.MANAGE_ASSIGNMENTS,
     Permission.VIEW_REPORTS,
     Permission.VIEW_ACADEMIC_REPORTS,
@@ -112,17 +122,8 @@ export const ROLE_PERMISSIONS: Record<RoleKey, readonly PermissionKey[]> = {
   // "any student by id" staff routes, so never grant them to this role.
   [RoleKey.STUDENT]: [Permission.VIEW_OWN_RECORDS],
 
-  [RoleKey.FACULTY_DEAN]: [
-    Permission.VIEW_STUDENT_RECORDS,
-    Permission.MANAGE_ACADEMIC,
-    Permission.MANAGE_TIMETABLE,
-    Permission.MANAGE_ATTENDANCE,
-    Permission.VIEW_ATTENDANCE,
-    Permission.MANAGE_EXAMS,
-    Permission.MANAGE_RESULTS,
-    Permission.VIEW_RESULTS,
-    Permission.MANAGE_ASSIGNMENTS,
-    Permission.VIEW_REPORTS,
-    Permission.VIEW_ACADEMIC_REPORTS,
-  ],
+  // Deans and Heads of Department see and approve, for their own faculty or department only.
+  // Setting up and editing stays with the registrar.
+  [RoleKey.FACULTY_DEAN]: AREA_PERMISSIONS,
+  [RoleKey.DEPARTMENT_HEAD]: AREA_PERMISSIONS,
 };

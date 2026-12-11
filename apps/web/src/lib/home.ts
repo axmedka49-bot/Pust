@@ -7,6 +7,7 @@ const ADMIN_ROLES: string[] = [
   RoleKey.FINANCE_OFFICER,
   RoleKey.HR_OFFICER,
   RoleKey.FACULTY_DEAN,
+  RoleKey.DEPARTMENT_HEAD,
 ];
 
 /** Landing route shown right after signing in. */

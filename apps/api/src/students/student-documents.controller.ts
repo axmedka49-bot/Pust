@@ -9,6 +9,8 @@ import { Permission } from '@university-erp/shared';
 import { Permissions } from '../common/decorators/permissions.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { StudentsService } from './students.service';
+import { AccessControlService } from '../authorization/access-control.service';
+import { PrismaService } from '../prisma/prisma.service';
 
 export const STUDENT_UPLOADS_DIR = join(process.cwd(), 'uploads', 'students');
 
@@ -52,11 +54,24 @@ export class StudentDocumentsController {
 @ApiBearerAuth()
 @Controller('students/documents')
 export class StudentDocumentStreamController {
+  constructor(
+    private readonly access: AccessControlService,
+    private readonly prisma: PrismaService,
+  ) {}
+
   @Get('stream/:filename')
   @Permissions(Permission.VIEW_STUDENT_RECORDS)
   @ApiOperation({ summary: 'Stream an uploaded student document' })
-  stream(@Param('filename') filename: string, @Res() res: Response) {
+  async stream(@Param('filename') filename: string, @CurrentUser('id') userId: string, @Res() res: Response) {
     const safe = basename(filename);
+    if (await this.access.departmentScope(userId)) {
+      const document = await this.prisma.studentDocument.findFirst({
+        where: { url: `/api/v1/students/documents/stream/${safe}` },
+        select: { studentProfileId: true },
+      });
+      if (!document) throw new BadRequestException('File not found');
+      await this.access.assertStudent(userId, document.studentProfileId);
+    }
     const filePath = join(STUDENT_UPLOADS_DIR, safe);
     if (!existsSync(filePath)) throw new BadRequestException('File not found');
     res.setHeader('Content-Disposition', `attachment; filename="${safe}"`);

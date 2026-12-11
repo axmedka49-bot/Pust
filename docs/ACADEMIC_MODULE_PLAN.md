@@ -1,6 +1,6 @@
 # Academic Management Module: analysis and development plan
 
-Status: **approved; phases 1–11 built** (end-to-end tested through the API), phase 12 in progress. Phase 10 covers three-part marking (assessments 30, mid-term 20, final 50), one mark sheet per subject, supplementary exams, approved corrections to published results with their history, and PDF transcripts. Phase 11 covers six academic reports on screen, in Excel and in PDF: semester enrolment, semester results, course results, outstanding failed courses, progression decisions and batch performance. Last updated 11 December 2026.
+Status: **approved; phases 1–11 built** (end-to-end tested through the API), phase 12 done apart from a click-through in the browser. Phase 10 covers three-part marking (assessments 30, mid-term 20, final 50), one mark sheet per subject, supplementary exams, approved corrections to published results with their history, and PDF transcripts. Phase 11 covers six academic reports on screen, in Excel and in PDF: semester enrolment, semester results, course results, outstanding failed courses, progression decisions and batch performance. Last updated 11 December 2026.
 
 ## 1. What exists today
 
@@ -78,9 +78,9 @@ Phase 12 security fixes so far: the old exam and exam-template routes are remove
 
 Assessment items (added during phase 12): the office sets the items of a subject's assessment mark per semester (`assessment_items`, `assessment_item_scores`), lecturers enter points, and the total counts without approval once every item has points and the items add up to the assessment part.
 
-Phase 12 also removed a second assignment submit route that let students overwrite submitted work, and limited lecturers to the submission files of their own courses. All end-to-end suites and the production build pass. Left in phase 12: a click-through in the browser, and the item below.
+Phase 12 also removed a second assignment submit route that let students overwrite submitted work, and limited lecturers to the submission files of their own courses. All end-to-end suites and the production build pass. Left in phase 12: a click-through in the browser.
 
-Still open from phase 2: finer permissions, HOD and Examination Officer roles, and faculty and department scoping.
+Faculty and department scoping: a Faculty Dean or Head of Department (the dean and head set on the faculty or department) views students, results and reports in their own area and approves its results; setup, editing and publishing stay with the registrar. Still open: an Examination Officer role and finer permissions.
 
 Prisma has no model factories. Seeders plus small test factory functions will cover that requirement.
 

@@ -5,7 +5,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { Download } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, download } from '@/lib/api';
-import { listAll } from '@/lib/academics';
+import { areaOptions } from '@/lib/area';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -37,13 +37,12 @@ export default function AcademicReportsPage() {
   const [programId, setProgram] = useState('');
   const [batchId, setBatch] = useState('');
 
-  const semesters = useQuery({ queryKey: ['academics-refs', 'semesters', 'rows'], queryFn: () => listAll('semesters') });
-  const programs = useQuery({ queryKey: ['academics-refs', 'programs', 'rows'], queryFn: () => listAll('programs') });
-  const batches = useQuery({ queryKey: ['academics-refs', 'batches', 'rows'], queryFn: () => listAll('batches') });
+  const options = useQuery(areaOptions);
+  const { semesters = [], programs = [], batches = [] } = options.data ?? {};
 
   const { needsSemester } = REPORTS.find((r) => r.value === report)!;
   // Until a choice is made, show the active semester.
-  const semesterId = chosenSemester ?? semesters.data?.find((s) => s.status === 'ACTIVE')?.id ?? '';
+  const semesterId = chosenSemester ?? semesters.find((s) => s.status === 'ACTIVE')?.id ?? '';
   const ready = !needsSemester || Boolean(semesterId);
   const params = new URLSearchParams(
     Object.entries({ semesterId: needsSemester ? semesterId : '', programId, batchId }).filter(([, v]) => v),
@@ -88,11 +87,11 @@ export default function AcademicReportsPage() {
         </label>
         {needsSemester &&
           picker('Semester', semesterId, setSemester, 'Select a semester',
-            (semesters.data ?? []).map((s) => ({ id: s.id, label: s.name })))}
+            semesters.map((s) => ({ id: s.id, label: s.name })))}
         {picker('Program', programId, (v) => { setProgram(v); setBatch(''); }, 'All programs',
-          (programs.data ?? []).map((p) => ({ id: p.id, label: p.name })))}
+          programs.map((p) => ({ id: p.id, label: p.name })))}
         {picker('Batch', batchId, setBatch, 'All batches',
-          (batches.data ?? []).filter((b) => !programId || b.programId === programId).map((b) => ({ id: b.id, label: b.code })))}
+          batches.filter((b) => !programId || b.programId === programId).map((b) => ({ id: b.id, label: b.code })))}
       </Card>
 
       <div className="flex flex-wrap items-center gap-2">

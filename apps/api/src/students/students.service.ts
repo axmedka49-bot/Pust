@@ -40,11 +40,12 @@ export class StudentsService {
     departmentId?: string;
     courseId?: string;
     programId?: string;
+    scope?: Prisma.StudentProfileWhereInput;
   }) {
     const page = Math.max(params.page ?? 1, 1);
     const limit = Math.min(Math.max(params.limit ?? 20, 1), 1000);
     const where: Prisma.StudentProfileWhereInput = {};
-    const and: Prisma.StudentProfileWhereInput[] = [];
+    const and: Prisma.StudentProfileWhereInput[] = params.scope ? [params.scope] : [];
 
     if (params.search) {
       where.OR = [
@@ -404,12 +405,13 @@ export class StudentsService {
     return alumni;
   }
 
-  async listAlumni(params: { page?: number; limit?: number }) {
+  async listAlumni(params: { page?: number; limit?: number; scope?: Prisma.StudentProfileWhereInput }) {
     const page = Math.max(params.page ?? 1, 1);
     const limit = Math.min(Math.max(params.limit ?? 20, 1), 100);
     const [total, data] = await this.prisma.$transaction([
-      this.prisma.studentAlumni.count(),
+      this.prisma.studentAlumni.count({ where: { studentProfile: params.scope } }),
       this.prisma.studentAlumni.findMany({
+        where: { studentProfile: params.scope },
         include: { studentProfile: { include: { user: true } } },
         skip: (page - 1) * limit,
         take: limit,

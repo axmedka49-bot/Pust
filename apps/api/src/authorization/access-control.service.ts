@@ -1,6 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { Permission, PermissionKey, RoleKey } from '@university-erp/shared';
 import { PrismaService } from '../prisma/prisma.service';
+
+export function studentsOf(departments: string[] | null): Prisma.StudentProfileWhereInput {
+  return departments ? { academicProgram: { departmentId: { in: departments } } } : {};
+}
 
 @Injectable()
 export class AccessControlService {
@@ -37,6 +42,34 @@ export class AccessControlService {
       }
     }
     return Array.from(set);
+  }
+
+  /**
+   * The departments a Dean or Head of Department is limited to, or null when the user is not
+   * limited. One who has not been assigned to a faculty or department gets an empty list.
+   */
+  async departmentScope(userId: string): Promise<string[] | null> {
+    const roles = await this.effectiveRoles(userId);
+    const heads: string[] = [RoleKey.FACULTY_DEAN, RoleKey.DEPARTMENT_HEAD];
+    const everywhere: string[] = [RoleKey.SUPER_ADMIN, RoleKey.INSTITUTION_ADMIN, RoleKey.REGISTRAR];
+    if (!roles.some((r) => heads.includes(r)) || roles.some((r) => everywhere.includes(r))) return null;
+    const departments = await this.prisma.department.findMany({
+      where: { OR: [{ headId: userId }, { faculty: { deanId: userId } }] },
+      select: { id: true },
+    });
+    return departments.map((d) => d.id);
+  }
+
+  /** Narrows a student query to the user's own area. */
+  async studentScope(userId: string): Promise<Prisma.StudentProfileWhereInput> {
+    return studentsOf(await this.departmentScope(userId));
+  }
+
+  /** Reports a student outside the user's area as not found. */
+  async assertStudent(userId: string, studentProfileId: string) {
+    const scope = await this.studentScope(userId);
+    const found = await this.prisma.studentProfile.count({ where: { AND: [{ id: studentProfileId }, scope] } });
+    if (!found) throw new NotFoundException('Student not found');
   }
 
   async effectiveRoles(userId: string): Promise<string[]> {

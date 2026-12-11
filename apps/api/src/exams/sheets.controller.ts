@@ -6,11 +6,14 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { SheetAction, SheetsService } from './sheets.service';
 import { AssessmentItemDto, DistributionDto, ResultChangeDto, SaveSheetDto } from './dto/sheets.dto';
 import { ChangeDecision, ResultChangesService } from './result-changes.service';
+import { AccessControlService } from '../authorization/access-control.service';
 
 // Lecturers hold the exam permissions for their own courses; these routes cover every course, so
 // they need academic administration too. Lecturers enter marks in their portal.
 const OFFICE = [Permission.MANAGE_EXAMS, Permission.MANAGE_ACADEMIC];
 const APPROVERS = [Permission.MANAGE_RESULTS, Permission.MANAGE_ACADEMIC];
+// Looking and approving is also open to Deans and Heads of Department, for their own students.
+const REVIEWERS = [Permission.APPROVE_RESULTS];
 
 @ApiTags('exams')
 @ApiBearerAuth()
@@ -19,16 +22,17 @@ export class SheetsController {
   constructor(
     private readonly sheets: SheetsService,
     private readonly changes: ResultChangesService,
+    private readonly access: AccessControlService,
   ) {}
 
   @Get()
-  @Permissions(...OFFICE)
-  subjects(@Query('semesterId', ParseUUIDPipe) semesterId: string) {
-    return this.sheets.subjects(semesterId);
+  @Permissions(...REVIEWERS)
+  async subjects(@Query('semesterId', ParseUUIDPipe) semesterId: string, @CurrentUser('id') userId: string) {
+    return this.sheets.subjects(semesterId, await this.access.departmentScope(userId));
   }
 
   @Get('distribution')
-  @Permissions(...OFFICE)
+  @Permissions(...REVIEWERS)
   distribution() {
     return this.sheets.distribution();
   }
@@ -40,9 +44,13 @@ export class SheetsController {
   }
 
   @Get(':courseId')
-  @Permissions(...OFFICE)
-  sheet(@Param('courseId', ParseUUIDPipe) courseId: string, @Query('semesterId', ParseUUIDPipe) semesterId: string) {
-    return this.sheets.sheet(courseId, semesterId);
+  @Permissions(...REVIEWERS)
+  async sheet(
+    @Param('courseId', ParseUUIDPipe) courseId: string,
+    @Query('semesterId', ParseUUIDPipe) semesterId: string,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.sheets.sheet(courseId, semesterId, await this.access.departmentScope(userId));
   }
 
   @Put(':courseId')
@@ -94,15 +102,36 @@ export class SheetsController {
   }
 
   @Post('changes/:id/:decision')
-  @Permissions(...APPROVERS)
-  decideChange(
+  @Permissions(...REVIEWERS)
+  async decideChange(
     @Param('id', ParseUUIDPipe) id: string,
     @Param('decision') decision: ChangeDecision,
     @CurrentUser('id') actorId: string,
   ) {
-    return this.changes.decide(id, decision, actorId);
+    return this.changes.decide(id, decision, actorId, await this.access.departmentScope(actorId));
   }
 
+  @Post(':courseId/approve')
+  @Permissions(...REVIEWERS)
+  async approve(
+    @Param('courseId', ParseUUIDPipe) courseId: string,
+    @Query('semesterId', ParseUUIDPipe) semesterId: string,
+    @CurrentUser('id') actorId: string,
+  ) {
+    return this.sheets.advance(courseId, semesterId, 'approve', actorId, await this.access.departmentScope(actorId));
+  }
+
+  @Post(':courseId/return')
+  @Permissions(...REVIEWERS)
+  async sendBack(
+    @Param('courseId', ParseUUIDPipe) courseId: string,
+    @Query('semesterId', ParseUUIDPipe) semesterId: string,
+    @CurrentUser('id') actorId: string,
+  ) {
+    return this.sheets.advance(courseId, semesterId, 'return', actorId, await this.access.departmentScope(actorId));
+  }
+
+  // Submitting and publishing.
   @Post(':courseId/:action')
   @Permissions(...APPROVERS)
   advance(

@@ -27,17 +27,22 @@ import {
   UpdateTransferDto,
   UpsertMedicalDto,
 } from './dto/student.dto';
+import { AccessControlService } from '../authorization/access-control.service';
 
 @ApiTags('students')
 @ApiBearerAuth()
 @Controller('students')
 export class StudentsController {
-  constructor(private readonly studentsService: StudentsService) {}
+  constructor(
+    private readonly studentsService: StudentsService,
+    private readonly access: AccessControlService,
+  ) {}
 
   @Get()
   @Permissions(Permission.VIEW_STUDENT_RECORDS)
   @ApiOperation({ summary: 'List student profiles (paginated, searchable)' })
-  findAll(
+  async findAll(
+    @CurrentUser('id') userId: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
     @Query('search') search?: string,
@@ -58,14 +63,16 @@ export class StudentsController {
       departmentId,
       courseId,
       programId,
+      scope: await this.access.studentScope(userId),
     });
   }
 
   @Get('alumni')
   @Permissions(Permission.VIEW_STUDENT_RECORDS)
   @ApiOperation({ summary: 'List alumni records' })
-  listAlumni(@Query('page') page?: string, @Query('limit') limit?: string) {
+  async listAlumni(@CurrentUser('id') userId: string, @Query('page') page?: string, @Query('limit') limit?: string) {
     return this.studentsService.listAlumni({
+      scope: await this.access.studentScope(userId),
       page: page ? Number(page) : undefined,
       limit: limit ? Number(limit) : undefined,
     });
@@ -81,7 +88,8 @@ export class StudentsController {
   @Get(':id')
   @Permissions(Permission.VIEW_STUDENT_RECORDS)
   @ApiOperation({ summary: 'Get a full student profile' })
-  findOne(@Param('id', ParseUUIDPipe) id: string) {
+  async findOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('id') userId: string) {
+    await this.access.assertStudent(userId, id);
     return this.studentsService.findById(id);
   }
 

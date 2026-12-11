@@ -5,6 +5,7 @@ import { AuditService } from '../audit/audit.service';
 import { changeItem, listItems, saveItemScores } from './assessment-items';
 import { componentExams, components, ensureExam, outOf, recompute } from './mark-components';
 import { DistributionDto, SaveSheetDto } from './dto/sheets.dto';
+import { studentsOf } from '../authorization/access-control.service';
 
 export type SheetAction = 'submit' | 'approve' | 'publish' | 'return';
 
@@ -26,14 +27,15 @@ export class SheetsService {
   ) {}
 
   /** The subjects taken in a semester, with how far each one has got. */
-  async subjects(semesterId: string) {
+  async subjects(semesterId: string, departments: string[] | null = null) {
+    const studentProfile = studentsOf(departments);
     const [registrations, grades] = await Promise.all([
       this.prisma.studentEnrollment.findMany({
-        where: { semesterId, status: { in: STUDIED } },
+        where: { semesterId, status: { in: STUDIED }, studentProfile },
         select: { courseId: true, studentProfileId: true },
       }),
       this.prisma.assessmentGrade.findMany({
-        where: { semesterId },
+        where: { semesterId, studentProfile },
         select: {
           courseId: true,
           studentProfileId: true,
@@ -66,7 +68,8 @@ export class SheetsService {
     });
   }
 
-  async sheet(courseId: string, semesterId: string) {
+  async sheet(courseId: string, semesterId: string, departments: string[] | null = null) {
+    const studentProfile = studentsOf(departments);
     const [course, semester] = await Promise.all([
       this.prisma.course.findUnique({ where: { id: courseId }, select: { id: true, code: true, title: true } }),
       this.prisma.semester.findUnique({ where: { id: semesterId }, select: { id: true, name: true } }),
@@ -75,9 +78,12 @@ export class SheetsService {
     const [parts, exams, students, grades, versions, notPassed, items] = await Promise.all([
       components(this.prisma),
       componentExams(this.prisma, courseId, semesterId),
-      this.roster(courseId, semesterId),
-      this.prisma.assessmentGrade.findMany({ where: { courseId, semesterId } }),
-      this.prisma.resultVersion.findMany({ where: { grade: { courseId, semesterId } }, orderBy: { createdAt: 'desc' } }),
+      this.roster(courseId, semesterId, departments),
+      this.prisma.assessmentGrade.findMany({ where: { courseId, semesterId, studentProfile } }),
+      this.prisma.resultVersion.findMany({
+        where: { grade: { courseId, semesterId, studentProfile } },
+        orderBy: { createdAt: 'desc' },
+      }),
       this.notPassed(courseId),
       listItems(this.prisma, courseId, semesterId),
     ]);
@@ -227,12 +233,18 @@ export class SheetsService {
   }
 
   /** Moves a subject's results one step; only this subject and semester are touched. */
-  async advance(courseId: string, semesterId: string, action: SheetAction, actorId: string) {
+  async advance(
+    courseId: string,
+    semesterId: string,
+    action: SheetAction,
+    actorId: string,
+    departments: string[] | null = null,
+  ) {
     const step = STEPS[action];
     if (!step) throw new BadRequestException('Unknown action');
     const now = new Date();
     const { count } = await this.prisma.assessmentGrade.updateMany({
-      where: { courseId, semesterId, status: { in: step.from } },
+      where: { courseId, semesterId, status: { in: step.from }, studentProfile: studentsOf(departments) },
       data: {
         status: step.to,
         ...(action === 'approve' && { approvedBy: actorId, approvedAt: now }),
@@ -291,9 +303,10 @@ export class SheetsService {
   }
 
   /** Students registered for the subject that semester, plus anyone holding a result for it. */
-  private async roster(courseId: string, semesterId: string) {
+  private async roster(courseId: string, semesterId: string, departments: string[] | null = null) {
     return this.prisma.studentProfile.findMany({
       where: {
+        ...studentsOf(departments),
         OR: [
           { enrollments: { some: { courseId, semesterId, status: { in: STUDIED } } } },
           { grades: { some: { courseId, semesterId } } },

@@ -50,7 +50,16 @@ const link = (title: string, href: string): NavLink => ({ title, href });
 
 /** The academic module's main sections. Shown by permission, not role name. */
 function academicItems(can: (p: PermissionKey) => boolean): NavItem[] {
-  if (!can(Permission.MANAGE_ACADEMIC)) return [];
+  // Deans and Heads of Department: what they may see and approve in their own area.
+  if (!can(Permission.MANAGE_ACADEMIC)) {
+    if (!can(Permission.APPROVE_RESULTS)) return [];
+    return [
+      { title: 'Result approval', icon: ClipboardCheck, href: '/exams' },
+      { title: 'Student results', icon: Award, href: '/exams/results' },
+      { title: 'Student records', icon: GraduationCap, href: '/registrar/academic-history' },
+      { title: 'Academic Reports', icon: BarChart3, href: '/reports/academic' },
+    ];
+  }
   const items: NavItem[] = [
     { title: 'Academic Dashboard', icon: LayoutDashboard, href: '/academics' },
     {
@@ -166,7 +175,7 @@ export function buildNavigation({ roles, permissions }: NavOptions): NavSection[
       href: '/reports',
       icon: Award,
     }),
-    ...when(has(RoleKey.SUPER_ADMIN, RoleKey.INSTITUTION_ADMIN, RoleKey.REGISTRAR, RoleKey.FACULTY_DEAN), {
+    ...when(has(RoleKey.SUPER_ADMIN, RoleKey.INSTITUTION_ADMIN, RoleKey.REGISTRAR), {
       title: 'Certificates',
       href: '/certificates',
       icon: FileBadge,

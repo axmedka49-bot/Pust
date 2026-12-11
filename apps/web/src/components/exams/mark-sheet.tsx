@@ -15,6 +15,7 @@ import { EmptyState, ErrorState, LoadingState } from '@/components/data/states';
 import { FormDialog } from '@/components/data/form-dialog';
 import { ResultChanges, type ResultChange } from '@/components/exams/result-changes';
 import type { Field, Row } from '@/lib/academics';
+import { useCanEditMarks } from '@/lib/use-can-edit-marks';
 
 type Part = 'assessment' | 'midterm' | 'final';
 
@@ -60,6 +61,7 @@ const URL = '/api/v1/exams/sheets';
 
 export function MarkSheet({ courseId, semesterId, onBack }: { courseId: string; semesterId: string; onBack: () => void }) {
   const qc = useQueryClient();
+  const canEdit = useCanEditMarks();
   // Only what has been typed; everything else shows the stored mark. Keyed by student, then by
   // part name or assessment item id.
   const [edits, setEdits] = useState<Record<string, Record<string, string>>>({});
@@ -246,7 +248,7 @@ export function MarkSheet({ courseId, semesterId, onBack }: { courseId: string; 
         </div>
       </div>
 
-      <Card className="flex flex-wrap gap-4 p-4 text-sm">
+      {canEdit && <Card className="flex flex-wrap gap-4 p-4 text-sm">
         {sheet.components.filter((c) => c.key !== 'assessment').map((c) => (
           <label key={c.key} className="space-y-1">
             <span className="text-muted-foreground">{c.label} date</span>
@@ -254,7 +256,7 @@ export function MarkSheet({ courseId, semesterId, onBack }: { courseId: string; 
               onChange={(e) => setDates((d) => ({ ...d, [c.key]: e.target.value }))} />
           </label>
         ))}
-      </Card>
+      </Card>}
 
       <Card className="space-y-3 p-4 text-sm">
         <div className="flex flex-wrap items-center gap-2">
@@ -264,7 +266,9 @@ export function MarkSheet({ courseId, semesterId, onBack }: { courseId: string; 
               ? `${itemTotal} of ${assessmentMax} marks set up`
               : 'None: the assessment mark is typed as one number.'}
           </span>
-          <Button size="sm" variant="outline" className="sm:ml-auto" onClick={() => openItem({})}>Add item</Button>
+          {canEdit && (
+            <Button size="sm" variant="outline" className="sm:ml-auto" onClick={() => openItem({})}>Add item</Button>
+          )}
         </div>
         {sheet.items.length > 0 && itemTotal !== assessmentMax && (
           <p className="text-destructive">
@@ -275,7 +279,9 @@ export function MarkSheet({ courseId, semesterId, onBack }: { courseId: string; 
           <div key={i.id} className="flex items-center gap-2 border-t pt-2">
             <span>{i.name}</span>
             <span className="text-muted-foreground">out of {i.maxMarks}</span>
-            <Button size="sm" variant="ghost" className="ml-auto" onClick={() => openItem(i)}>Edit</Button>
+            {canEdit && (
+              <div className="ml-auto flex gap-2">
+            <Button size="sm" variant="ghost" onClick={() => openItem(i)}>Edit</Button>
             <Button size="sm" variant="ghost" onClick={() =>
               setConfirm({
                 title: `Remove ${i.name}?`,
@@ -286,6 +292,8 @@ export function MarkSheet({ courseId, semesterId, onBack }: { courseId: string; 
             }>
               Remove
             </Button>
+              </div>
+            )}
           </div>
         ))}
       </Card>
@@ -318,7 +326,7 @@ export function MarkSheet({ courseId, semesterId, onBack }: { courseId: string; 
                     const itemised = c.key === 'assessment' && sheet.items.length > 0;
                     return (
                       <TableCell key={c.key}>
-                        {r.locked ? (
+                        {r.locked || !canEdit ? (
                           <>
                             {r.scores[c.key] ?? '—'}
                             {itemised && (
@@ -365,7 +373,7 @@ export function MarkSheet({ courseId, semesterId, onBack }: { courseId: string; 
                     )}
                   </TableCell>
                   <TableCell className="text-right">
-                    {r.status === 'PUBLISHED' &&
+                    {canEdit && r.status === 'PUBLISHED' &&
                       (r.pendingChange ? (
                         <span className="text-sm text-muted-foreground">Change pending</span>
                       ) : (
@@ -386,15 +394,17 @@ export function MarkSheet({ courseId, semesterId, onBack }: { courseId: string; 
         )}
 
         <div className="flex flex-wrap items-center gap-2 border-t p-3">
-          <Button disabled={!dirty || invalid || save.isPending} onClick={() => save.mutate()}>
-            {save.isPending ? 'Saving…' : 'Save marks'}
-          </Button>
+          {canEdit && (
+            <Button disabled={!dirty || invalid || save.isPending} onClick={() => save.mutate()}>
+              {save.isPending ? 'Saving…' : 'Save marks'}
+            </Button>
+          )}
           <div className="flex flex-wrap gap-2 sm:ml-auto">
-            {step('submit', 'Submit', count('DRAFT'), incomplete
+            {canEdit && step('submit', 'Submit', count('DRAFT'), incomplete
               ? `${incomplete} student(s) have unfinished marks and are left out. Marks of the rest are locked.`
               : 'Marks are locked while results wait for approval.')}
             {step('approve', 'Approve', count('PENDING_APPROVAL'), 'You are recorded as the approver.')}
-            {step('publish', 'Publish', count('APPROVED'), 'Students will see these results. Published marks cannot be edited here.')}
+            {canEdit && step('publish', 'Publish', count('APPROVED'), 'Students will see these results. Published marks cannot be edited here.')}
             {step('return', 'Return to draft', count('PENDING_APPROVAL') + count('APPROVED'), 'Marks can be edited again.')}
           </div>
         </div>

@@ -12,13 +12,15 @@ const ExecutiveDashboard = dynamic(() => import('@/components/dashboard/executiv
 const RegistrarDashboard = dynamic(() => import('@/components/dashboard/registrar-dashboard').then(m => ({ default: m.RegistrarDashboard })), { loading: () => <PageLoader message="Loading dashboard..." /> });
 const FinanceDashboard = dynamic(() => import('@/components/dashboard/finance-dashboard').then(m => ({ default: m.FinanceDashboard })), { loading: () => <PageLoader message="Loading dashboard..." /> });
 const HrDashboard = dynamic(() => import('@/components/dashboard/hr-dashboard').then(m => ({ default: m.HrDashboard })), { loading: () => <PageLoader message="Loading dashboard..." /> });
-const DeanDashboard = dynamic(() => import('@/components/dashboard/dean-dashboard').then(m => ({ default: m.DeanDashboard })), { loading: () => <PageLoader message="Loading dashboard..." /> });
+const AreaDashboard = dynamic(() => import('@/components/dashboard/area-dashboard').then(m => ({ default: m.AreaDashboard })), { loading: () => <PageLoader message="Loading dashboard..." /> });
 
 function roleDashboard(roles: RoleKey[]): 'executive' | 'registrar' | 'finance' | 'hr' | 'dean' {
   if (roles.includes(RoleKey.FINANCE_OFFICER)) return 'finance';
   if (roles.includes(RoleKey.HR_OFFICER)) return 'hr';
   if (roles.includes(RoleKey.REGISTRAR)) return 'registrar';
-  if (roles.includes(RoleKey.FACULTY_DEAN)) return 'dean';
+  // An institution administrator who is also a Dean still sees the whole institution.
+  const wide = roles.includes(RoleKey.SUPER_ADMIN) || roles.includes(RoleKey.INSTITUTION_ADMIN);
+  if (!wide && (roles.includes(RoleKey.FACULTY_DEAN) || roles.includes(RoleKey.DEPARTMENT_HEAD))) return 'dean';
   return 'executive';
 }
 
@@ -27,7 +29,7 @@ const SUBTITLES: Record<string, string> = {
   registrar: 'Admissions, enrolment and academic performance.',
   finance: 'Billing, collections and outstanding receivables.',
   hr: 'Workforce, leave and performance at a glance.',
-  dean: 'Faculty students, performance and attendance.',
+  dean: 'Students and results in your faculty or department.',
 };
 
 export default function DashboardPage() {
@@ -65,7 +67,7 @@ export default function DashboardPage() {
       {kind === 'registrar' && <RegistrarDashboard />}
       {kind === 'finance' && <FinanceDashboard />}
       {kind === 'hr' && <HrDashboard />}
-      {kind === 'dean' && <DeanDashboard />}
+      {kind === 'dean' && <AreaDashboard />}
     </motion.div>
   );
 }

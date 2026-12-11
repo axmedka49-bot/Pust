@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { StudentStatus } from '@prisma/client';
 import { AcademicOperationsService } from '../academics/academic-operations.service';
@@ -18,8 +19,9 @@ export class GraduationService {
     return this.ops.auditAll(programId);
   }
 
-  async listGraduated() {
+  async listGraduated(scope: Prisma.StudentProfileWhereInput) {
     const records = await this.prisma.studentGraduation.findMany({
+      where: { studentProfile: scope },
       include: { studentProfile: { include: { user: true } } },
       orderBy: { createdAt: 'desc' },
       take: 100,

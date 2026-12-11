@@ -5,6 +5,7 @@ import { AuditService } from '../audit/audit.service';
 import { gradeBands, gradeFor } from '../academics/results.util';
 import { componentExams, components, ensureExam, outOf } from './mark-components';
 import { ResultChangeDto } from './dto/sheets.dto';
+import { studentsOf } from '../authorization/access-control.service';
 
 export type ChangeDecision = 'approve' | 'reject';
 
@@ -105,7 +106,12 @@ export class ResultChangesService {
     return version;
   }
 
-  async decide(id: string, decision: ChangeDecision, actorId: string) {
+  async decide(id: string, decision: ChangeDecision, actorId: string, departments: string[] | null = null) {
+    // A change for a student outside the user's area is reported as not there.
+    const inArea = await this.prisma.resultVersion.count({
+      where: { id, grade: { studentProfile: studentsOf(departments) } },
+    });
+    if (!inArea) throw new NotFoundException('Change not found');
     if (decision !== 'approve' && decision !== 'reject') throw new BadRequestException('Unknown decision');
     const outcome = await this.prisma.$transaction(async (tx) => {
       const status = decision === 'approve' ? 'APPLIED' : 'REJECTED';

@@ -23,6 +23,7 @@ const ROLE_LABELS: Record<string, string> = {
   [RoleKey.LECTURER]: 'Lecturer',
   [RoleKey.STUDENT]: 'Student',
   [RoleKey.FACULTY_DEAN]: 'Faculty Dean',
+  [RoleKey.DEPARTMENT_HEAD]: 'Head of Department',
 };
 
 export function UsersTab() {

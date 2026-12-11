@@ -10,11 +10,14 @@ import {
   round2,
 } from '../academics/results.util';
 import { ReportTable } from './reports-export.service';
+import { studentsOf } from '../authorization/access-control.service';
 
 export interface ReportFilters {
   semesterId?: string;
   programId?: string;
   batchId?: string;
+  /** Set for a Dean or Head of Department: only their departments' students are listed. */
+  departments?: string[] | null;
 }
 
 export const ACADEMIC_REPORTS = [
@@ -65,6 +68,21 @@ export class AcademicReportsService {
       default:
         throw new NotFoundException('Unknown report');
     }
+  }
+
+  /** The semesters, programs and batches to choose from, within the user's area. */
+  async options(departments: string[] | null) {
+    const program = departments ? { departmentId: { in: departments } } : {};
+    const [semesters, programs, batches] = await Promise.all([
+      this.prisma.semester.findMany({ select: { id: true, name: true, status: true }, orderBy: { startDate: 'desc' } }),
+      this.prisma.program.findMany({ where: program, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
+      this.prisma.batch.findMany({
+        where: { program },
+        select: { id: true, code: true, programId: true },
+        orderBy: { code: 'asc' },
+      }),
+    ]);
+    return { semesters, programs, batches };
   }
 
   private async enrolment(filters: ReportFilters): Promise<ReportTable> {
@@ -228,8 +246,15 @@ export class AcademicReportsService {
 
   private async batches(filters: ReportFilters): Promise<ReportTable> {
     const batches = await this.prisma.batch.findMany({
-      where: { id: filters.batchId, programId: filters.programId },
-      include: { program: { select: { code: true } }, students: { select: { id: true, status: true } } },
+      where: {
+        id: filters.batchId,
+        programId: filters.programId,
+        ...(filters.departments && { program: { departmentId: { in: filters.departments } } }),
+      },
+      include: {
+        program: { select: { code: true } },
+        students: { where: studentsOf(filters.departments ?? null), select: { id: true, status: true } },
+      },
       orderBy: { code: 'asc' },
     });
     const [published, equivalencies] = await Promise.all([
@@ -261,7 +286,9 @@ export class AcademicReportsService {
   }
 
   private students(filters: ReportFilters): Prisma.StudentProfileWhereInput {
-    return { programId: filters.programId, batchId: filters.batchId };
+    return {
+      AND: [{ programId: filters.programId, batchId: filters.batchId }, studentsOf(filters.departments ?? null)],
+    };
   }
 
   private async semester(filters: ReportFilters) {
@@ -277,6 +304,6 @@ export class AcademicReportsService {
       filters.programId ? this.prisma.program.findUnique({ where: { id: filters.programId } }) : null,
       filters.batchId ? this.prisma.batch.findUnique({ where: { id: filters.batchId } }) : null,
     ]);
-    return [semesterName, program?.name ?? 'All programs', batch && `Batch ${batch.code}`].filter(Boolean).join(' · ');
+    return [semesterName, program?.name ?? (filters.departments ? 'Your programs' : 'All programs'), batch && `Batch ${batch.code}`].filter(Boolean).join(' · ');
   }
 }

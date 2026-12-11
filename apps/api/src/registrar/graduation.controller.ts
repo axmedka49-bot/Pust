@@ -13,12 +13,16 @@ import { GraduationService } from './graduation.service';
 import { Permissions } from '../common/decorators/permissions.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { GraduateStudentDto } from './dto/registrar.dto';
+import { AccessControlService } from '../authorization/access-control.service';
 
 @ApiTags('registrar')
 @ApiBearerAuth()
 @Controller('registrar/graduation')
 export class GraduationController {
-  constructor(private readonly graduation: GraduationService) {}
+  constructor(
+    private readonly graduation: GraduationService,
+    private readonly access: AccessControlService,
+  ) {}
 
   @Get('candidates')
   @Permissions(Permission.MANAGE_STUDENT_RECORDS)
@@ -30,8 +34,8 @@ export class GraduationController {
   @Get('graduated')
   @Permissions(Permission.VIEW_STUDENT_RECORDS)
   @ApiOperation({ summary: 'List graduated students' })
-  listGraduated() {
-    return this.graduation.listGraduated();
+  async listGraduated(@CurrentUser('id') userId: string) {
+    return this.graduation.listGraduated(await this.access.studentScope(userId));
   }
 
   @Post('students/:studentProfileId/graduate')

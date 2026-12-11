@@ -5,7 +5,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Settings2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
-import { listAll, type Field, type Row } from '@/lib/academics';
+import type { Field, Row } from '@/lib/academics';
+import { areaOptions } from '@/lib/area';
+import { useCanEditMarks } from '@/lib/use-can-edit-marks';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -40,9 +42,10 @@ export default function MarksPage() {
   const [courseId, setCourseId] = useState('');
   const [editingWeights, setEditingWeights] = useState(false);
 
-  const semesters = useQuery({ queryKey: ['academics-refs', 'semesters', 'rows'], queryFn: () => listAll('semesters') });
+  const canEdit = useCanEditMarks();
+  const semesters = useQuery(areaOptions).data?.semesters;
   // Until a choice is made, show the active semester.
-  const semesterId = chosen ?? semesters.data?.find((s) => s.status === 'ACTIVE')?.id ?? '';
+  const semesterId = chosen ?? semesters?.find((s) => s.status === 'ACTIVE')?.id ?? '';
   const subjects = useQuery({
     queryKey: ['mark-subjects', semesterId],
     queryFn: () => api<Subject[]>(`${URL}?semesterId=${semesterId}`),
@@ -78,9 +81,11 @@ export default function MarksPage() {
             {w ? `Every subject: assessments ${w.assessment}, mid-term ${w.midterm}, final exam ${w.final}. Total 100.` : ' '}
           </p>
         </div>
-        <Button variant="outline" onClick={() => { saveWeights.reset(); setEditingWeights(true); }} disabled={!w}>
-          <Settings2 /> Mark distribution
-        </Button>
+        {canEdit && (
+          <Button variant="outline" onClick={() => { saveWeights.reset(); setEditingWeights(true); }} disabled={!w}>
+            <Settings2 /> Mark distribution
+          </Button>
+        )}
       </div>
 
       <label className="block max-w-xs space-y-1 text-sm">
@@ -88,7 +93,7 @@ export default function MarksPage() {
         <select className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm" value={semesterId}
           onChange={(e) => { setChosen(e.target.value); setCourseId(''); }}>
           <option value="">Select a semester</option>
-          {semesters.data?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          {semesters?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
       </label>
 

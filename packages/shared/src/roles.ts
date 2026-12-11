@@ -12,6 +12,7 @@ export const RoleKey = {
   LECTURER: 'LECTURER',
   STUDENT: 'STUDENT',
   FACULTY_DEAN: 'FACULTY_DEAN',
+  DEPARTMENT_HEAD: 'DEPARTMENT_HEAD',
 } as const;
 
 export type RoleKey = (typeof RoleKey)[keyof typeof RoleKey];
