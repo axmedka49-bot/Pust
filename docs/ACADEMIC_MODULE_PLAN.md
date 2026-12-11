@@ -1,6 +1,6 @@
 # Academic Management Module: analysis and development plan
 
-Status: **approved; phases 1–8 built** (end-to-end tested through the API), phases 9–12 to do. Last updated 10 December 2026.
+Status: **approved; phases 1–11 built** (end-to-end tested through the API), phase 12 to do. Phase 10 covers three-part marking (assessments 30, mid-term 20, final 50), one mark sheet per subject, supplementary exams, approved corrections to published results with their history, and PDF transcripts. Phase 11 covers six academic reports on screen, in Excel and in PDF: semester enrolment, semester results, course results, outstanding failed courses, progression decisions and batch performance. Last updated 11 December 2026.
 
 ## 1. What exists today
 
@@ -47,7 +47,7 @@ Existing identities are reused: `users` (students, lecturers, staff), `student_p
 | `progression_policies`, `student_progressions`, `progression_runs` | new | configurable rules, outcomes, approval, execution report |
 | `grading_scales`, `grade_bands`, `assessment_components` | new | replaces the hardcoded scale |
 | `assessment_grades` | keep, becomes the single result store | `course_results` data is migrated in, then retired |
-| `result_approvals`, `result_versions` | new | approval trail and corrections |
+| `result_versions` | new | corrections and supplementary exams, with values before and after; approval steps are recorded in `audit_logs` |
 | `timetable_slots` | extend | add section; `rooms` serves as classrooms |
 | `notifications` | new | for all users; `student_notifications` migrates in |
 | `user_scopes` | new | limits a Dean or HOD to their faculty or department |
@@ -74,7 +74,7 @@ erDiagram
 
 Rules for every table: UUID primary key, `createdAt` and `updatedAt`, indexed foreign keys, unique business keys. Academic history is never hard-deleted: reference data is deactivated (`archivedAt`), and foreign keys from history use `Restrict`.
 
-Still open from phase 2: finer permissions, HOD and Examination Officer roles, faculty and department scoping, and keeping edited role permissions on re-seed. Still open from phase 4: section timetables and classrooms (phase 9).
+Still open from phase 2: finer permissions, HOD and Examination Officer roles, faculty and department scoping, and keeping edited role permissions on re-seed.
 
 Prisma has no model factories. Seeders plus small test factory functions will cover that requirement.
 

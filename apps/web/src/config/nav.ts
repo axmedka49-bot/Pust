@@ -131,7 +131,11 @@ function academicItems(can: (p: PermissionKey) => boolean): NavItem[] {
     });
   }
   if (can(Permission.VIEW_ACADEMIC_REPORTS)) {
-    items.push({ title: 'Academic Reports', icon: BarChart3, href: '/reports' });
+    items.push({
+      title: 'Academic Reports',
+      icon: BarChart3,
+      children: [link('Records and results', '/reports/academic'), link('Analytics', '/reports')],
+    });
   }
   return items;
 }

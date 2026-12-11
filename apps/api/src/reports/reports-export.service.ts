@@ -9,11 +9,21 @@ export interface ExportSection {
   rows: (string | number)[][];
 }
 
+/** One list with a heading, as shown on screen and in the files. */
+export interface ReportTable {
+  title: string;
+  subtitle: string;
+  columns: string[];
+  rows: (string | number)[][];
+}
+
 export interface ExportFile {
   buffer: Buffer;
   mime: string;
   extension: string;
 }
+
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 @Injectable()
 export class ReportsExportService {
@@ -22,12 +32,93 @@ export class ReportsExportService {
       case 'csv':
         return { buffer: this.toCsv(sections), mime: 'text/csv', extension: 'csv' };
       case 'xlsx':
-        return { buffer: await this.toXlsx(kind, sections), mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', extension: 'xlsx' };
+        return { buffer: await this.toXlsx(kind, sections), mime: XLSX_MIME, extension: 'xlsx' };
       case 'pdf':
         return { buffer: await this.toPdf(kind, sections), mime: 'application/pdf', extension: 'pdf' };
       default:
         throw new BadRequestException(`Unsupported export format: ${String(format)}`);
     }
+  }
+
+  async renderTable(table: ReportTable, format: 'xlsx' | 'pdf'): Promise<ExportFile> {
+    return format === 'xlsx'
+      ? { buffer: await this.tableXlsx(table), mime: XLSX_MIME, extension: 'xlsx' }
+      : { buffer: await this.tablePdf(table), mime: 'application/pdf', extension: 'pdf' };
+  }
+
+  private async tableXlsx(table: ReportTable): Promise<Buffer> {
+    const workbook = new ExcelJS.Workbook();
+    workbook.creator = 'University ERP';
+    const sheet = workbook.addWorksheet(this.sheetName(table.title, 0), {
+      views: [{ state: 'frozen', ySplit: 4 }],
+    });
+    sheet.addRow([table.title]).font = { bold: true, size: 14 };
+    sheet.addRow([table.subtitle]);
+    sheet.addRow([]);
+    sheet.addRow(table.columns).font = { bold: true };
+    sheet.addRows(table.rows);
+    sheet.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: table.columns.length } };
+    table.columns.forEach((title, i) => {
+      const longest = table.rows.reduce((n, row) => Math.max(n, String(row[i] ?? '').length), title.length);
+      sheet.getColumn(i + 1).width = Math.min(Math.max(longest, 8), 60) + 2;
+    });
+    return Buffer.from(await workbook.xlsx.writeBuffer());
+  }
+
+  /** A landscape table: long cells wrap and the column headings repeat on every page. */
+  private tablePdf(table: ReportTable): Promise<Buffer> {
+    return new Promise<Buffer>((resolve, reject) => {
+      const margin = 30;
+      const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin });
+      const chunks: Buffer[] = [];
+      doc.on('data', (c: Buffer) => chunks.push(c));
+      doc.on('end', () => resolve(Buffer.concat(chunks)));
+      doc.on('error', reject);
+
+      const width = doc.page.width - margin * 2;
+      // Columns share the page by how long their text is, within limits.
+      const weights = table.columns.map((title, i) => {
+        const longest = table.rows.reduce((n, row) => Math.max(n, String(row[i] ?? '').length), title.length * 0.7);
+        return Math.min(Math.max(longest, 5), 40);
+      });
+      const sum = weights.reduce((n, w) => n + w, 0);
+      const widths = weights.map((w) => (w / sum) * width);
+      const bottom = doc.page.height - margin - 10;
+
+      doc.fontSize(14).fillColor('#1e3a8a').text(table.title, margin, margin);
+      doc.fontSize(9).fillColor('#6b7280');
+      doc.text(`${table.subtitle} · Generated ${new Date().toISOString().slice(0, 10)}`);
+      let y = doc.y + 8;
+
+      const height = (cells: (string | number)[]) =>
+        Math.max(...cells.map((c, i) => doc.heightOfString(String(c ?? ''), { width: widths[i] - 6 }))) + 6;
+      const draw = (cells: (string | number)[], bold: boolean) => {
+        doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(8);
+        const h = height(cells);
+        if (bold) doc.rect(margin, y, width, h).fill('#e0e7ff');
+        doc.fillColor('#1f2937');
+        let x = margin;
+        cells.forEach((cell, i) => {
+          doc.text(String(cell ?? ''), x + 3, y + 3, { width: widths[i] - 6 });
+          x += widths[i];
+        });
+        y += h;
+        doc.moveTo(margin, y).lineTo(margin + width, y).lineWidth(0.5).strokeColor('#e5e7eb').stroke();
+      };
+
+      draw(table.columns, true);
+      for (const row of table.rows) {
+        doc.font('Helvetica').fontSize(8);
+        if (y + height(row) > bottom) {
+          doc.addPage();
+          y = margin;
+          draw(table.columns, true);
+        }
+        draw(row, false);
+      }
+      if (!table.rows.length) doc.fontSize(9).text('Nothing to report.', margin, y + 6);
+      doc.end();
+    });
   }
 
   // ---------------------------------------------------------------------- CSV
