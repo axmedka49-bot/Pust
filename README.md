@@ -2,7 +2,7 @@
 
 An enterprise-grade **ERP platform for Higher Education Institutions** (universities, colleges, institutes) — replacing manual academic and administrative operations with one centralized, modular system.
 
-This repository is the **Phase 1 foundation + core modules** vertical slice of a larger platform. It provides a working, tested (auth + RBAC verified end-to-end against PostgreSQL) foundation that subsequent modules build upon.
+This repository holds the **foundation, core modules and the Academic Management module** (see [docs/ACADEMIC_MODULE_PLAN.md](docs/ACADEMIC_MODULE_PLAN.md)) of a larger platform. It provides a working, tested (auth + RBAC verified end-to-end against PostgreSQL) foundation that subsequent modules build upon.
 
 ## Stack
 
@@ -81,7 +81,19 @@ npm run dev:web   # Next.js on http://localhost:3000
 | Lecturer        | lecturer@university.edu | `ChangeMe123!` |
 | Student         | student@university.edu  | `ChangeMe123!` |
 
-## API surface (Phase 1)
+The seed has no Faculty Dean or Head of Department account. Create one in Admin > Users, then set them as the dean of a faculty or head of a department; they see only that area.
+
+## Tests, lint and e-mail
+
+```bash
+npm run test        # jest (API)
+npm run typecheck
+npm run lint
+```
+
+E-mail: set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` and `MAIL_FROM` in `apps/api/.env`. With no `SMTP_HOST`, messages are only written to the API log.
+
+## API surface
 
 All routes live under `/api/v1` except health checks (`/health`). Interactive docs: `http://localhost:4000/api/docs`.
 
