@@ -315,13 +315,13 @@ async function seedExaminations() {
 
   // Standard exam types managed by admin — shared across every faculty and course.
   const templateDefs = [
-    { type: ExamType.CONTINUOUS_ASSESSMENT, label: 'Assessments', description: 'Coursework, quizzes and tests', maxMarks: 30, weightPct: 30, active: true },
-    { type: ExamType.MIDTERM, label: 'Mid-term', description: 'Mid-semester examination', maxMarks: 20, weightPct: 20, active: true },
-    { type: ExamType.FINAL, label: 'Final exam', description: 'End of semester examination', maxMarks: 50, weightPct: 50, active: true },
+    { key: 'assessment', type: ExamType.CONTINUOUS_ASSESSMENT, label: 'Assessments', description: 'Coursework, quizzes and tests', maxMarks: 30, weightPct: 30, sortOrder: 1, system: true, active: true },
+    { key: 'midterm', type: ExamType.MIDTERM, label: 'Mid-term', description: 'Mid-semester examination', maxMarks: 20, weightPct: 20, sortOrder: 2, system: true, active: true },
+    { key: 'final', type: ExamType.FINAL, label: 'Final exam', description: 'End of semester examination', maxMarks: 50, weightPct: 50, sortOrder: 3, system: true, active: true },
   ];
   for (const t of templateDefs) {
     await prisma.examTemplate.upsert({
-      where: { type: t.type },
+      where: { key: t.key },
       update: {},
       create: t,
     });
@@ -344,7 +344,7 @@ async function seedExaminations() {
   for (const e of examDefs) {
     const course = byCode.get(e.course);
     if (!course) continue;
-    const template = await prisma.examTemplate.findUnique({ where: { type: e.type } });
+    const template = await prisma.examTemplate.findFirst({ where: { type: e.type }, orderBy: { sortOrder: 'asc' } });
     const row = await prisma.exam.upsert({
       where: { id: e.id },
       update: { weightPct: e.weightPct, maxMarks: e.maxMarks, status: ExamStatus.COMPLETED, templateId: template?.id ?? null },

@@ -3,7 +3,7 @@ import { Prisma, ResultChangeKind } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { gradeBands, gradeFor } from '../academics/results.util';
-import { componentExams, components, ensureExam, outOf } from './mark-components';
+import { componentExams, components, ensureExam, legacyColumns, outOf, storedParts } from './mark-components';
 import { ResultChangeDto } from './dto/sheets.dto';
 import { studentsOf } from '../authorization/access-control.service';
 
@@ -14,6 +14,8 @@ export interface ResultValues {
   assessment: number;
   midterm: number;
   final: number;
+  /** Every part by key. Changes made before assessment types were configurable do not have it. */
+  parts?: Record<string, number>;
   total: number;
   grade: string | null;
   points: number;
@@ -53,39 +55,55 @@ export class ResultChangesService {
         componentExams(tx, courseId, result.semesterId),
         gradeBands(tx),
       ]);
-      const stored = { assessment: result.continuousScore, midterm: result.midtermScore, final: result.finalScore };
+      const stored = storedParts(result);
       const marked = parts.map((part) => {
-        const exam = exams.get(part.type);
+        const exam = exams.get(part.templateId);
         const mark = exam?.marks.find((m) => m.studentProfileId === result.studentProfileId);
         return mark ? outOf(mark.score, exam!.maxMarks, part.weight) : null;
       });
+      const sentFor = (key: string): number | undefined =>
+        dto.scores?.[key] ?? (key === 'assessment' || key === 'midterm' || key === 'final' ? dto[key] : undefined);
 
       const supplementary = dto.kind === ResultChangeKind.SUPPLEMENTARY;
       if (supplementary) {
         await this.assertSupplementary(tx, result);
+        if (sentFor('final') === undefined) throw new BadRequestException('Enter the supplementary exam mark');
         // Migrated results can hold a total without the parts it came from.
         if (marked.every((m) => m === null) && !stored.assessment && !stored.midterm && result.total) {
           throw new BadRequestException('This result has no part marks recorded. Correct it first');
         }
       }
 
-      const scores = parts.map((part, i) => {
-        const sent = supplementary && part.key !== 'final' ? undefined : dto[part.key];
-        const value = sent ?? marked[i] ?? stored[part.key];
+      const values: Record<string, number> = {};
+      parts.forEach((part, i) => {
+        const sent = supplementary && part.key !== 'final' ? undefined : sentFor(part.key);
+        const value = sent ?? marked[i] ?? stored[part.key] ?? 0;
+        if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+          throw new BadRequestException(`${part.label} must be a number from 0`);
+        }
         if (value > part.weight) throw new BadRequestException(`${part.label} is marked out of ${part.weight}`);
-        return value;
+        values[part.key] = value;
       });
-      let total = Math.round(scores.reduce((n, s) => n + s, 0));
+      let total = Math.round(Object.values(values).reduce((n, v) => n + v, 0));
       if (supplementary) {
         const policy = await tx.registrationPolicy.findUnique({ where: { id: 'default' } });
         if (policy?.supplementaryMaxScore != null) total = Math.min(total, policy.supplementaryMaxScore);
       }
 
-      const previous: ResultValues = { ...stored, total: result.total, grade: result.grade, points: result.points };
+      const previous: ResultValues = {
+        assessment: stored.assessment,
+        midterm: stored.midterm,
+        final: stored.final,
+        parts: stored,
+        total: result.total,
+        grade: result.grade,
+        points: result.points,
+      };
       const proposed: ResultValues = {
-        assessment: scores[0],
-        midterm: scores[1],
-        final: scores[2],
+        assessment: values.assessment ?? 0,
+        midterm: values.midterm ?? 0,
+        final: values.final ?? 0,
+        parts: values,
         total,
         ...gradeFor(bands, total),
       };
@@ -129,12 +147,12 @@ export class ResultChangesService {
       if (version.kind === 'SUPPLEMENTARY' && proposed.total <= previous.total) return { status, changed: false };
 
       const { gradeId, grade } = version;
+      const parts = proposed.parts ?? { assessment: proposed.assessment, midterm: proposed.midterm, final: proposed.final };
       await tx.assessmentGrade.update({
         where: { id: gradeId },
         data: {
-          continuousScore: Math.round(proposed.assessment),
-          midtermScore: Math.round(proposed.midterm),
-          finalScore: Math.round(proposed.final),
+          ...legacyColumns(parts),
+          partScores: parts as Prisma.InputJsonObject,
           total: proposed.total,
           grade: proposed.grade,
           points: proposed.points,
@@ -143,9 +161,10 @@ export class ResultChangesService {
       // Keep the mark sheet in step with the result.
       for (const part of await components(tx)) {
         if (version.kind === 'SUPPLEMENTARY' && part.key !== 'final') continue;
+        if (parts[part.key] === undefined) continue;
         const exam = await ensureExam(tx, grade.courseId, grade.semesterId!, part, actorId);
         const key = { examId: exam.id, studentProfileId: grade.studentProfileId };
-        const score = (proposed[part.key] / part.weight) * exam.maxMarks;
+        const score = (parts[part.key] / part.weight) * exam.maxMarks;
         await tx.examMark.upsert({
           where: { examId_studentProfileId: key },
           update: { score, enteredBy: actorId },

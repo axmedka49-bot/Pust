@@ -2,10 +2,12 @@ import { Type } from 'class-transformer';
 import {
   ArrayNotEmpty,
   IsArray,
+  IsBoolean,
   IsDateString,
   IsIn,
   IsInt,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -29,6 +31,8 @@ export class SheetMarkDto {
   @IsOptional() @IsNumber() @Min(0) assessment?: number | null;
   @IsOptional() @IsNumber() @Min(0) midterm?: number | null;
   @IsOptional() @IsNumber() @Min(0) final?: number | null;
+  // Marks of any part by its key, for parts added by the office. Values are numbers or null.
+  @IsOptional() @IsObject() scores?: Record<string, number | null>;
 
   @IsOptional()
   @IsArray()
@@ -48,6 +52,8 @@ export class SaveSheetDto {
 
   @IsOptional() @IsString() midtermDate?: string;
   @IsOptional() @IsString() finalDate?: string;
+  // Exam dates by part key; an empty string clears one.
+  @IsOptional() @IsObject() dates?: Record<string, string>;
 }
 
 export class AssessmentItemDto {
@@ -56,10 +62,21 @@ export class AssessmentItemDto {
   @IsNumber() @Min(0.5) @Max(100) maxMarks!: number;
 }
 
-export class DistributionDto {
-  @IsInt() @Min(1) assessment!: number;
-  @IsInt() @Min(1) midterm!: number;
-  @IsInt() @Min(1) final!: number;
+export class ComponentInputDto {
+  // Left out for a new one.
+  @IsOptional() @IsUUID() id?: string;
+  @IsString() @MinLength(1) @MaxLength(40) label!: string;
+  @IsInt() @Min(0) @Max(100) weight!: number;
+  @IsBoolean() active!: boolean;
+}
+
+export class SaveComponentsDto {
+  @IsArray()
+  @ArrayNotEmpty()
+  @ValidateNested({ each: true })
+  @Type(() => ComponentInputDto)
+  components!: ComponentInputDto[];
+
   // null removes the limit; leaving the field out keeps it.
   @IsOptional() @IsInt() @Min(0) @Max(100) supplementaryCap?: number | null;
 }
@@ -70,7 +87,9 @@ export class ResultChangeDto {
   // A supplementary exam replaces the final mark only; a correction may change any part.
   @IsOptional() @IsNumber() @Min(0) assessment?: number;
   @IsOptional() @IsNumber() @Min(0) midterm?: number;
-  @IsNumber() @Min(0) final!: number;
+  @IsOptional() @IsNumber() @Min(0) final?: number;
+  // Any part by its key, for parts added by the office.
+  @IsOptional() @IsObject() scores?: Record<string, number>;
   @IsString() @MinLength(3) @MaxLength(500) reason!: string;
   @IsOptional() @IsDateString() examDate?: string;
 }

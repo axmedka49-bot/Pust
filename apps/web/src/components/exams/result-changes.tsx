@@ -9,6 +9,8 @@ interface Values {
   assessment: number;
   midterm: number;
   final: number;
+  /** Every part by key. Changes made before assessment types were configurable do not have it. */
+  parts?: Record<string, number>;
   total: number;
   grade: string | null;
 }
@@ -29,15 +31,21 @@ export interface ResultChange {
 const KIND = { CORRECTION: 'Correction', SUPPLEMENTARY: 'Supplementary exam' };
 const STATUS = { PENDING: 'Waiting for approval', APPLIED: 'Approved', REJECTED: 'Rejected' };
 
-const summary = (v: Values) => `${v.assessment} + ${v.midterm} + ${v.final} = ${v.total} (${v.grade ?? '—'})`;
+const summary = (v: Values, labels: Record<string, string>) => {
+  const parts = v.parts ?? { assessment: v.assessment, midterm: v.midterm, final: v.final };
+  const shown = Object.entries(parts).map(([key, value]) => (labels[key] ? `${labels[key]} ${value}` : `${value}`));
+  return `${shown.join(' + ')} = ${v.total} (${v.grade ?? '—'})`;
+};
 
 /** Every requested change to this subject's published results, newest first. */
 export function ResultChanges({
   changes,
+  labels,
   pending,
   onDecide,
 }: {
   changes: ResultChange[];
+  labels: Record<string, string>;
   pending: boolean;
   onDecide: (change: ResultChange, decision: 'approve' | 'reject') => void;
 }) {
@@ -66,8 +74,8 @@ export function ResultChanges({
                 <span className="block text-xs text-muted-foreground">{c.reason}</span>
               </TableCell>
               <TableCell className="text-sm">
-                {summary(c.previous)}
-                <span className="block font-medium">to {summary(c.proposed)}</span>
+                {summary(c.previous, labels)}
+                <span className="block font-medium">to {summary(c.proposed, labels)}</span>
               </TableCell>
               <TableCell className="text-sm">{c.requestedBy ?? '—'}</TableCell>
               <TableCell>

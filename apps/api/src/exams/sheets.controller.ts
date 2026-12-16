@@ -4,7 +4,7 @@ import { Permission } from '@university-erp/shared';
 import { Permissions } from '../common/decorators/permissions.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { SheetAction, SheetsService } from './sheets.service';
-import { AssessmentItemDto, DistributionDto, ResultChangeDto, SaveSheetDto } from './dto/sheets.dto';
+import { AssessmentItemDto, ResultChangeDto, SaveSheetDto } from './dto/sheets.dto';
 import { ChangeDecision, ResultChangesService } from './result-changes.service';
 import { AccessControlService } from '../authorization/access-control.service';
 
@@ -29,18 +29,6 @@ export class SheetsController {
   @Permissions(...REVIEWERS)
   async subjects(@Query('semesterId', ParseUUIDPipe) semesterId: string, @CurrentUser('id') userId: string) {
     return this.sheets.subjects(semesterId, await this.access.departmentScope(userId));
-  }
-
-  @Get('distribution')
-  @Permissions(...REVIEWERS)
-  distribution() {
-    return this.sheets.distribution();
-  }
-
-  @Put('distribution')
-  @Permissions(...APPROVERS)
-  saveDistribution(@Body() dto: DistributionDto, @CurrentUser('id') actorId: string) {
-    return this.sheets.saveDistribution(dto, actorId);
   }
 
   @Get(':courseId')

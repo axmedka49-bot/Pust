@@ -17,7 +17,7 @@ import { ResultChanges, type ResultChange } from '@/components/exams/result-chan
 import type { Field, Row } from '@/lib/academics';
 import { useCanEditMarks } from '@/lib/use-can-edit-marks';
 
-type Part = 'assessment' | 'midterm' | 'final';
+type Part = string;
 
 interface Sheet {
   course: { id: string; code: string; title: string };
@@ -65,7 +65,7 @@ export function MarkSheet({ courseId, semesterId, onBack }: { courseId: string; 
   // Only what has been typed; everything else shows the stored mark. Keyed by student, then by
   // part name or assessment item id.
   const [edits, setEdits] = useState<Record<string, Record<string, string>>>({});
-  const [dates, setDates] = useState<{ midterm?: string; final?: string }>({});
+  const [dates, setDates] = useState<Record<string, string>>({});
   const [confirm, setConfirm] = useState<Confirmation | null>(null);
   const [change, setChange] = useState<ChangeForm | null>(null);
   // null is closed; an item without an id is a new one.
@@ -95,15 +95,16 @@ export function MarkSheet({ courseId, semesterId, onBack }: { courseId: string; 
         );
         const isItem = (key: string) => query.data!.items.some((i) => i.id === key);
         const items = typed.filter(([k]) => isItem(k)).map(([itemId, score]) => ({ itemId, score }));
+        const scores = Object.fromEntries(typed.filter(([k]) => !isItem(k)));
         return {
           studentProfileId,
-          ...Object.fromEntries(typed.filter(([k]) => !isItem(k))),
+          ...(Object.keys(scores).length > 0 && { scores }),
           ...(items.length > 0 && { items }),
         };
       });
       return api(`${URL}/${courseId}`, {
         method: 'PUT',
-        body: { semesterId, marks, midtermDate: dates.midterm, finalDate: dates.final },
+        body: { semesterId, marks, dates },
       });
     },
     onSuccess: () => {
@@ -127,7 +128,7 @@ export function MarkSheet({ courseId, semesterId, onBack }: { courseId: string; 
 
   const requestChange = useMutation({
     mutationFn: ({ form, values }: { form: ChangeForm; values: Row }) => {
-      const parts = form.kind === 'CORRECTION' ? (['assessment', 'midterm', 'final'] as const) : (['final'] as const);
+      const parts = sheet.components.filter((c) => form.kind === 'CORRECTION' || c.key === 'final').map((c) => c.key);
       return api(`${URL}/${courseId}/changes`, {
         method: 'POST',
         body: {
@@ -135,7 +136,7 @@ export function MarkSheet({ courseId, semesterId, onBack }: { courseId: string; 
           kind: form.kind,
           reason: values.reason,
           examDate: values.examDate || undefined,
-          ...Object.fromEntries(parts.map((p) => [p, Number(values[p])])),
+          scores: Object.fromEntries(parts.map((p) => [p, Number(values[p])])),
         },
       });
     },
@@ -252,7 +253,7 @@ export function MarkSheet({ courseId, semesterId, onBack }: { courseId: string; 
         {sheet.components.filter((c) => c.key !== 'assessment').map((c) => (
           <label key={c.key} className="space-y-1">
             <span className="text-muted-foreground">{c.label} date</span>
-            <Input type="date" value={dates[c.key as 'midterm' | 'final'] ?? c.date ?? ''}
+            <Input type="date" value={dates[c.key] ?? c.date ?? ''}
               onChange={(e) => setDates((d) => ({ ...d, [c.key]: e.target.value }))} />
           </label>
         ))}
@@ -412,6 +413,7 @@ export function MarkSheet({ courseId, semesterId, onBack }: { courseId: string; 
 
       <ResultChanges
         changes={sheet.changes}
+        labels={Object.fromEntries(sheet.components.map((c) => [c.key, c.label]))}
         pending={decide.isPending}
         onDecide={(c, decision) =>
           setConfirm({

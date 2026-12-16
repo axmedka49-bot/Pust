@@ -177,17 +177,17 @@ model StudentProfile {
   enrollmentDate DateTime?
   currentGpa     Float?
 
-  batchId      String?
-  batch        Batch?               @relation(fields: [batchId], references: [id], onDelete: SetNull)
-  curriculumId String?
-  curriculum   ProgramCurriculum?   @relation(fields: [curriculumId], references: [id], onDelete: Restrict)
-  progressions StudentProgression[]
+  batchId          String?
+  batch            Batch?                @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  curriculumId     String?
+  curriculum       ProgramCurriculum?    @relation(fields: [curriculumId], references: [id], onDelete: Restrict)
+  progressions     StudentProgression[]
   assessmentScores AssessmentItemScore[]
-  sectionId    String?
-  section      BatchSection?        @relation(fields: [sectionId], references: [id], onDelete: SetNull)
-  shiftId      String?
-  shift        Shift?               @relation(fields: [shiftId], references: [id], onDelete: SetNull)
-  movements    StudentMovement[]
+  sectionId        String?
+  section          BatchSection?         @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+  shiftId          String?
+  shift            Shift?                @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+  movements        StudentMovement[]
 
   programId       String?
   academicProgram Program? @relation(fields: [programId], references: [id], onDelete: SetNull)
@@ -1617,13 +1617,20 @@ enum ExamType {
   PRACTICAL
   CAT
   ATTENDANCE
+  OTHER
 }
 
 /// Standard exam types configured once by admin, used by every faculty and
 /// course (Final, Midterm, Practical, CAT, Attendance) with a maximum score.
 model ExamTemplate {
   id          String   @id @default(uuid())
-  type        ExamType @unique
+  /// Several templates can share a type; `key` tells them apart.
+  type        ExamType
+  /// Short name used in the mark sheet and in stored results, for example "midterm".
+  key         String   @unique
+  sortOrder   Int      @default(0)
+  /// Assessments, mid-term and final exam come with the system.
+  system      Boolean  @default(false)
   label       String
   description String?
   maxMarks    Int      @default(100)
@@ -1728,6 +1735,8 @@ model AssessmentGrade {
   midtermScore    Int     @default(0)
   finalScore      Int     @default(0)
   practicalScore  Int     @default(0)
+  /// Every part of the mark by its template key, so parts added later are kept with the result.
+  partScores      Json    @default("{}")
   total           Float   @default(0)
   grade           String?
   points          Float   @default(0)

@@ -5,13 +5,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Settings2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
-import type { Field, Row } from '@/lib/academics';
 import { areaOptions } from '@/lib/area';
 import { useCanEditMarks } from '@/lib/use-can-edit-marks';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { FormDialog } from '@/components/data/form-dialog';
+import { AssessmentTypesDialog, type AssessmentTypes, type TypesPayload } from '@/components/exams/assessment-types-dialog';
 import { EmptyState, ErrorState, LoadingState } from '@/components/data/states';
 import { MarkSheet } from '@/components/exams/mark-sheet';
 
@@ -29,13 +28,7 @@ interface Subject {
 }
 
 const URL = '/api/v1/exams/sheets';
-const FIELDS: Field[] = [
-  { name: 'assessment', label: 'Assessments', type: 'number', required: true },
-  { name: 'midterm', label: 'Mid-term', type: 'number', required: true },
-  { name: 'final', label: 'Final exam', type: 'number', required: true },
-  { name: 'supplementaryCap', label: 'Highest total after a supplementary (blank: no limit)', type: 'number' },
-];
-
+const TYPES_URL = '/api/v1/exams/assessment-types';
 export default function MarksPage() {
   const qc = useQueryClient();
   const [chosen, setChosen] = useState<string | null>(null);
@@ -51,26 +44,17 @@ export default function MarksPage() {
     queryFn: () => api<Subject[]>(`${URL}?semesterId=${semesterId}`),
     enabled: Boolean(semesterId),
   });
-  const weights = useQuery({ queryKey: ['mark-distribution'], queryFn: () => api<Row>(`${URL}/distribution`) });
-  const saveWeights = useMutation({
-    mutationFn: (v: Row) =>
-      api(`${URL}/distribution`, {
-        method: 'PUT',
-        body: {
-          assessment: Number(v.assessment),
-          midterm: Number(v.midterm),
-          final: Number(v.final),
-          supplementaryCap: v.supplementaryCap === '' ? null : Number(v.supplementaryCap),
-        },
-      }),
+  const types = useQuery({ queryKey: ['assessment-types'], queryFn: () => api<AssessmentTypes>(`${TYPES_URL}`) });
+  const saveTypes = useMutation({
+    mutationFn: (payload: TypesPayload) => api<AssessmentTypes>(TYPES_URL, { method: 'PUT', body: payload }),
     onSuccess: () => {
-      toast.success('Mark distribution saved');
+      toast.success('Assessment types saved');
       setEditingWeights(false);
-      qc.invalidateQueries({ queryKey: ['mark-distribution'] });
+      qc.invalidateQueries({ queryKey: ['assessment-types'] });
       qc.invalidateQueries({ queryKey: ['mark-sheet'] });
     },
   });
-  const w = weights.data;
+  const inUse = types.data?.components.filter((c) => c.active);
 
   return (
     <div className="space-y-4">
@@ -78,12 +62,12 @@ export default function MarksPage() {
         <div>
           <h1 className="text-xl font-semibold">Marks and results</h1>
           <p className="text-sm text-muted-foreground">
-            {w ? `Every subject: assessments ${w.assessment}, mid-term ${w.midterm}, final exam ${w.final}. Total 100.` : ' '}
+            {inUse ? `Every subject: ${inUse.map((c) => `${c.label.toLowerCase()} ${c.weight}`).join(', ')}. Total 100.` : ' '}
           </p>
         </div>
         {canEdit && (
-          <Button variant="outline" onClick={() => { saveWeights.reset(); setEditingWeights(true); }} disabled={!w}>
-            <Settings2 /> Mark distribution
+          <Button variant="outline" onClick={() => { saveTypes.reset(); setEditingWeights(true); }} disabled={!types.data}>
+            <Settings2 /> Assessment types
           </Button>
         )}
       </div>
@@ -148,15 +132,13 @@ export default function MarksPage() {
         </Card>
       )}
 
-      <FormDialog
+      <AssessmentTypesDialog
         open={editingWeights}
-        title="Mark distribution (must total 100)"
-        fields={FIELDS}
-        record={(w ?? null) as (Row & { id: string }) | null}
-        pending={saveWeights.isPending}
-        error={saveWeights.isError ? (saveWeights.error as Error).message : null}
+        data={types.data}
+        pending={saveTypes.isPending}
+        error={saveTypes.isError ? (saveTypes.error as Error).message : null}
         onClose={() => setEditingWeights(false)}
-        onSubmit={(v) => saveWeights.mutate(v)}
+        onSave={(payload) => saveTypes.mutate(payload)}
       />
     </div>
   );

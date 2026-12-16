@@ -3,8 +3,8 @@ import { GradeStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { changeItem, listItems, saveItemScores } from './assessment-items';
-import { componentExams, components, ensureExam, outOf, recompute } from './mark-components';
-import { DistributionDto, SaveSheetDto } from './dto/sheets.dto';
+import { componentExams, components, ensureExam, outOf, recompute, storedParts } from './mark-components';
+import { SaveSheetDto, SheetMarkDto } from './dto/sheets.dto';
 import { studentsOf } from '../authorization/access-control.service';
 
 export type SheetAction = 'submit' | 'approve' | 'publish' | 'return';
@@ -102,14 +102,17 @@ export class SheetsService {
         key: p.key,
         label: p.label,
         max: p.weight,
-        date: exams.get(p.type)?.date?.toISOString().slice(0, 10) ?? null,
+        date: exams.get(p.templateId)?.date?.toISOString().slice(0, 10) ?? null,
       })),
       items: items.map((i) => ({ id: i.id, name: i.name, maxMarks: i.maxMarks })),
       rows: students.map((s) => {
         const grade = grades.find((g) => g.studentProfileId === s.id);
+        // A submitted result shows the marks it holds, even if the parts have changed since.
+        const held = grade && grade.status !== 'DRAFT' ? storedParts(grade) : null;
         const scores = Object.fromEntries(
           parts.map((p) => {
-            const exam = exams.get(p.type);
+            if (held) return [p.key, held[p.key] ?? null];
+            const exam = exams.get(p.templateId);
             const mark = exam?.marks.find((m) => m.studentProfileId === s.id);
             return [p.key, mark ? outOf(mark.score, exam!.maxMarks, p.weight) : null];
           }),
@@ -169,20 +172,30 @@ export class SheetsService {
         if (locked) throw new BadRequestException('Marks cannot change once a result is submitted. Return it first');
 
         const itemised = await tx.assessmentItem.count({ where: { courseId, semesterId } });
-        if (itemised && dto.marks.some((m) => m.assessment !== undefined)) {
+        const known = new Set(parts.map((p) => p.key));
+        for (const m of dto.marks) {
+          const unknown = Object.keys(m.scores ?? {}).find((k) => !known.has(k));
+          if (unknown) throw new BadRequestException(`"${unknown}" is not an assessment type in use`);
+          for (const [k, v] of Object.entries(m.scores ?? {})) {
+            if (v !== null && (typeof v !== 'number' || !Number.isFinite(v) || v < 0)) {
+              throw new BadRequestException(`The mark for ${k} must be a number from 0, or empty`);
+            }
+          }
+        }
+        if (itemised && dto.marks.some((m) => markOf(m, 'assessment') !== undefined)) {
           throw new BadRequestException('The assessment mark is totalled from its items');
         }
 
         for (const part of parts) {
-          const sent = dto.marks.filter((m) => m[part.key] !== undefined);
-          const date = part.key === 'midterm' ? dto.midtermDate : part.key === 'final' ? dto.finalDate : undefined;
+          const sent = dto.marks.filter((m) => markOf(m, part.key) !== undefined);
+          const date = dateOf(dto, part.key);
           if (!sent.length && date === undefined) continue;
-          const over = sent.find((m) => (m[part.key] ?? 0) > part.weight);
+          const over = sent.find((m) => (markOf(m, part.key) ?? 0) > part.weight);
           if (over) throw new BadRequestException(`${part.label} is marked out of ${part.weight}`);
 
           const exam = await ensureExam(tx, courseId, semesterId, part, actorId);
           for (const mark of sent) {
-            const value = mark[part.key];
+            const value = markOf(mark, part.key);
             const key = { examId: exam.id, studentProfileId: mark.studentProfileId };
             if (value === null) {
               await tx.examMark.deleteMany({ where: key });
@@ -262,36 +275,6 @@ export class SheetsService {
     return { updated: count };
   }
 
-  async distribution() {
-    const [parts, policy] = await Promise.all([
-      components(this.prisma),
-      this.prisma.registrationPolicy.findUnique({ where: { id: 'default' } }),
-    ]);
-    return {
-      ...Object.fromEntries(parts.map((p) => [p.key, p.weight])),
-      supplementaryCap: policy?.supplementaryMaxScore ?? null,
-    };
-  }
-
-  async saveDistribution(dto: DistributionDto, actorId: string) {
-    if (dto.assessment + dto.midterm + dto.final !== 100) {
-      throw new BadRequestException('The three parts must add up to 100');
-    }
-    for (const part of await components(this.prisma)) {
-      const weight = dto[part.key];
-      await this.prisma.examTemplate.update({
-        where: { id: part.templateId },
-        data: { weightPct: weight, maxMarks: weight, label: part.label, active: true },
-      });
-    }
-    if (dto.supplementaryCap !== undefined) {
-      const data = { supplementaryMaxScore: dto.supplementaryCap };
-      await this.prisma.registrationPolicy.upsert({ where: { id: 'default' }, update: data, create: data });
-    }
-    await this.trace('distribution', 'default', actorId, { ...dto });
-    return dto;
-  }
-
   /** Students who have not passed this subject in any attempt. */
   private async notPassed(courseId: string) {
     const results = await this.prisma.assessmentGrade.findMany({
@@ -320,4 +303,18 @@ export class SheetsService {
   private async trace(action: string, entityId: string, userId: string, meta: Record<string, string | number | null>) {
     await this.audit.record({ userId, action: `exams.sheet.${action}`, entityType: 'MarkSheet', entityId, meta });
   }
+}
+
+const LEGACY_PARTS = ['assessment', 'midterm', 'final'] as const;
+
+/** A student's mark for a part: undefined when not sent, null when cleared. */
+function markOf(mark: SheetMarkDto, key: string): number | null | undefined {
+  if (mark.scores && key in mark.scores) return mark.scores[key];
+  return (LEGACY_PARTS as readonly string[]).includes(key) ? mark[key as (typeof LEGACY_PARTS)[number]] : undefined;
+}
+
+/** The exam date sent for a part: undefined when not sent, '' when cleared. */
+function dateOf(dto: SaveSheetDto, key: string): string | undefined {
+  if (dto.dates && key in dto.dates) return dto.dates[key];
+  return key === 'midterm' ? dto.midtermDate : key === 'final' ? dto.finalDate : undefined;
 }

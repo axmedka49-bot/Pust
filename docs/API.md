@@ -71,6 +71,7 @@ Route groups under `/api/v1`. Each is protected by permissions from `packages/sh
 | `/academics/registrations`, `/academics/semester-registrations`, `/academics/semester-enrollments` | Semester and course registration, eligibility, finance clearance |
 | `/academics/progression`, `/academics/carryover`, `/academics/grading-scale`, `/academics/graduation-audit` | Progression, carryover and retakes, grading scale, graduation audit |
 | `/exams/sheets`, `/exams/students/:studentProfileId` | Mark sheets, three-part marking, approval, publishing, corrections |
+| `/exams/assessment-types` | List, and save in one step, the assessment types every subject is marked in (examination office) |
 | `/reports`, `/reports/academic` | Reports on screen, in Excel and in PDF |
 | `/timetable`, `/timetable/rooms`, `/timetable/slots`, `/timetable/availability`, `/timetable/conflicts`, `/timetable/export` | Timetable, rooms, sections, conflicts |
 | `/students`, `/students/me`, `/students/documents` | Student records, own record, documents |

@@ -707,8 +707,8 @@ export class LecturerPortalService {
     });
     if (!program) throw new NotFoundException('Program not found');
 
-    const component = (await components(this.prisma)).find((c) => c.type === template.type);
-    if (!component) throw new BadRequestException('Marks are entered as assessments, mid-term or final exam');
+    const component = (await components(this.prisma)).find((c) => c.templateId === template.id);
+    if (!component) throw new BadRequestException('This assessment type is not in use. Ask the examination office');
     const semester = await this.prisma.semester.findFirst({ where: { isActive: true } });
     if (!semester) throw new BadRequestException('There is no active semester to enter marks for');
     const exam = await ensureExam(this.prisma, course.id, semester.id, component, userId);
