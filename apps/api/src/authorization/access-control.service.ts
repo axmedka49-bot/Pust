@@ -50,13 +50,16 @@ export class AccessControlService {
    */
   async departmentScope(userId: string): Promise<string[] | null> {
     const roles = await this.effectiveRoles(userId);
-    const heads: string[] = [RoleKey.FACULTY_DEAN, RoleKey.DEPARTMENT_HEAD];
     const everywhere: string[] = [RoleKey.SUPER_ADMIN, RoleKey.INSTITUTION_ADMIN, RoleKey.REGISTRAR];
-    if (!roles.some((r) => heads.includes(r)) || roles.some((r) => everywhere.includes(r))) return null;
-    const departments = await this.prisma.department.findMany({
-      where: { OR: [{ headId: userId }, { faculty: { deanId: userId } }] },
-      select: { id: true },
-    });
+    const isDean = roles.includes(RoleKey.FACULTY_DEAN);
+    const isHead = roles.includes(RoleKey.DEPARTMENT_HEAD);
+    if ((!isDean && !isHead) || roles.some((r) => everywhere.includes(r))) return null;
+    // The scope follows the role: a Dean gets the faculty they are dean of, a Head the departments
+    // they head. Being head of a department in another faculty does not widen a Dean's area.
+    const areas: Prisma.DepartmentWhereInput[] = [];
+    if (isDean) areas.push({ faculty: { deanId: userId } });
+    if (isHead) areas.push({ headId: userId });
+    const departments = await this.prisma.department.findMany({ where: { OR: areas }, select: { id: true } });
     return departments.map((d) => d.id);
   }
 

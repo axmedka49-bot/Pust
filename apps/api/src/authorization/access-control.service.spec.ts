@@ -26,14 +26,22 @@ describe('AccessControlService area scope', () => {
     const { service, prisma } = build([RoleKey.FACULTY_DEAN], [{ id: 'd1' }, { id: 'd2' }]);
     expect(await service.departmentScope('u1')).toEqual(['d1', 'd2']);
     expect(prisma.department.findMany).toHaveBeenCalledWith({
-      where: { OR: [{ headId: 'u1' }, { faculty: { deanId: 'u1' } }] },
+      where: { OR: [{ faculty: { deanId: 'u1' } }] },
       select: { id: true },
     });
   });
 
-  it('limits a Head of Department to their department', async () => {
-    const { service } = build([RoleKey.DEPARTMENT_HEAD], [{ id: 'd1' }]);
+  it('limits a Head of Department to the departments they head', async () => {
+    const { service, prisma } = build([RoleKey.DEPARTMENT_HEAD], [{ id: 'd1' }]);
     expect(await service.departmentScope('u1')).toEqual(['d1']);
+    expect(prisma.department.findMany).toHaveBeenCalledWith({ where: { OR: [{ headId: 'u1' }] }, select: { id: true } });
+  });
+
+  it('does not widen a Dean by a headship held elsewhere', async () => {
+    const { service, prisma } = build([RoleKey.FACULTY_DEAN], [{ id: 'd1' }]);
+    await service.departmentScope('u1');
+    const where = JSON.stringify(prisma.department.findMany.mock.calls[0][0].where);
+    expect(where).not.toContain('headId');
   });
 
   it('gives an unassigned Dean an empty scope, not full access', async () => {
