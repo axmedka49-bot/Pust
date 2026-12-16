@@ -135,6 +135,7 @@ async function main() {
   await upsertUser('finance@university.edu', 'Alan', 'Turing', [RoleKey.FINANCE_OFFICER], campus.id, passwordHash);
   await upsertUser('hr@university.edu', 'Katherine', 'Johnson', [RoleKey.HR_OFFICER], campus.id, passwordHash);
   await upsertUser('lecturer@university.edu', 'Edwin', 'Hubble', [RoleKey.LECTURER], campus.id, passwordHash);
+  await upsertUser('exams@university.edu', 'Emmy', 'Noether', [RoleKey.EXAMINATION_OFFICER], campus.id, passwordHash);
   await upsertUser('dean@university.edu', 'Barbara', 'McClintock', [RoleKey.FACULTY_DEAN], campus.id, passwordHash);
   await upsertUser('student@university.edu', 'Marie', 'Curie', [RoleKey.STUDENT], campus.id, passwordHash);
 

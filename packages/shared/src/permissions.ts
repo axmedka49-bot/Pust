@@ -33,6 +33,8 @@ export const Permission = {
   MANAGE_RESULTS: 'results.manage',
   VIEW_RESULTS: 'results.view',
   APPROVE_RESULTS: 'results.approve',
+  /** The examination office: assessment items, corrections, submitting and publishing for every course. */
+  MANAGE_EXAM_OFFICE: 'exams.office.manage',
 
   // Reporting
   VIEW_REPORTS: 'reports.view',
@@ -70,6 +72,7 @@ export const ROLE_PERMISSIONS: Record<RoleKey, readonly PermissionKey[]> = {
     Permission.MANAGE_RESULTS,
     Permission.VIEW_RESULTS,
     Permission.APPROVE_RESULTS,
+    Permission.MANAGE_EXAM_OFFICE,
     Permission.MANAGE_ASSIGNMENTS,
     Permission.MANAGE_FINANCE,
     Permission.MANAGE_HR,
@@ -91,6 +94,7 @@ export const ROLE_PERMISSIONS: Record<RoleKey, readonly PermissionKey[]> = {
     Permission.MANAGE_RESULTS,
     Permission.VIEW_RESULTS,
     Permission.APPROVE_RESULTS,
+    Permission.MANAGE_EXAM_OFFICE,
     Permission.MANAGE_ASSIGNMENTS,
     Permission.VIEW_REPORTS,
     Permission.VIEW_ACADEMIC_REPORTS,
@@ -124,6 +128,18 @@ export const ROLE_PERMISSIONS: Record<RoleKey, readonly PermissionKey[]> = {
 
   // Deans and Heads of Department see and approve, for their own faculty or department only.
   // Setting up and editing stays with the registrar.
+  // The examination office works on every course: it prepares, corrects, submits, approves and
+  // publishes results, but does not set up academic structure.
+  [RoleKey.EXAMINATION_OFFICER]: [
+    Permission.VIEW_STUDENT_RECORDS,
+    Permission.VIEW_RESULTS,
+    Permission.MANAGE_EXAMS,
+    Permission.MANAGE_RESULTS,
+    Permission.APPROVE_RESULTS,
+    Permission.MANAGE_EXAM_OFFICE,
+    Permission.VIEW_ACADEMIC_REPORTS,
+  ],
+
   [RoleKey.FACULTY_DEAN]: AREA_PERMISSIONS,
   [RoleKey.DEPARTMENT_HEAD]: AREA_PERMISSIONS,
 };

@@ -9,9 +9,9 @@ import { ChangeDecision, ResultChangesService } from './result-changes.service';
 import { AccessControlService } from '../authorization/access-control.service';
 
 // Lecturers hold the exam permissions for their own courses; these routes cover every course, so
-// they need academic administration too. Lecturers enter marks in their portal.
-const OFFICE = [Permission.MANAGE_EXAMS, Permission.MANAGE_ACADEMIC];
-const APPROVERS = [Permission.MANAGE_RESULTS, Permission.MANAGE_ACADEMIC];
+// they need the examination office permission too. Lecturers enter marks in their portal.
+const OFFICE = [Permission.MANAGE_EXAMS, Permission.MANAGE_EXAM_OFFICE];
+const APPROVERS = [Permission.MANAGE_RESULTS, Permission.MANAGE_EXAM_OFFICE];
 // Looking and approving is also open to Deans and Heads of Department, for their own students.
 const REVIEWERS = [Permission.APPROVE_RESULTS];
 

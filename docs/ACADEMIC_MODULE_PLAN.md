@@ -1,6 +1,6 @@
 # Academic Management Module: analysis and development plan
 
-Status: **approved; phases 1–11 built** (end-to-end tested through the API), phase 12 done apart from a click-through in the browser. Phase 10 covers three-part marking (assessments 30, mid-term 20, final 50), one mark sheet per subject, supplementary exams, approved corrections to published results with their history, and PDF transcripts. Phase 11 covers six academic reports on screen, in Excel and in PDF: semester enrolment, semester results, course results, outstanding failed courses, progression decisions and batch performance. Last updated 11 December 2026.
+Status: **approved; phases 1–11 built** (end-to-end tested through the API), phase 12 done apart from a click-through in the browser. Phase 10 covers three-part marking (assessments 30, mid-term 20, final 50), one mark sheet per subject, supplementary exams, approved corrections to published results with their history, and PDF transcripts. Phase 11 covers six academic reports on screen, in Excel and in PDF: semester enrolment, semester results, course results, outstanding failed courses, progression decisions and batch performance. Last updated 16 December 2026.
 
 ## 1. What exists today
 
@@ -80,7 +80,7 @@ Assessment items (added during phase 12): the office sets the items of a subject
 
 Phase 12 also removed a second assignment submit route that let students overwrite submitted work, and limited lecturers to the submission files of their own courses. All end-to-end suites and the production build pass. Left in phase 12: a click-through in the browser.
 
-Faculty and department scoping: a Faculty Dean or Head of Department (the dean and head set on the faculty or department) views students, results and reports in their own area and approves its results; setup, editing and publishing stay with the registrar. Still open: an Examination Officer role and finer permissions.
+Faculty and department scoping: a Faculty Dean or Head of Department (the dean and head set on the faculty or department) views students, results and reports in their own area and approves its results; setup, editing and publishing stay with the registrar. Examination Officer (added 16 December 2026): the `EXAMINATION_OFFICER` role holds the new `exams.office.manage` permission and works on every course: it edits assessment items and marks, requests corrections and supplementary exams, submits, approves and publishes results. It cannot set up academic structure or edit student records. The registrar and admins hold the same permission; roles that already held academic administration and exam management keep it through the migration. A Dean's area is the faculty they are dean of, and a Head's is the departments they head.
 
 Prisma has no model factories. Seeders plus small test factory functions will cover that requirement.
 
