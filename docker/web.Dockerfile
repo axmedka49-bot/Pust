@@ -11,6 +11,10 @@ RUN npm install
 COPY packages/shared packages/shared
 COPY apps/web apps/web
 
+# NEXT_PUBLIC_* values are baked in at build time, so they must be passed as build args.
+ARG NEXT_PUBLIC_API_URL=http://localhost:4000
+ARG NEXT_PUBLIC_APP_NAME=University ERP
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL NEXT_PUBLIC_APP_NAME=$NEXT_PUBLIC_APP_NAME
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build -w @university-erp/web
 
