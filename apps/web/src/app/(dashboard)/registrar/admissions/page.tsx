@@ -15,7 +15,7 @@ import {
   type AdmissionApplication,
   type UpdateApplicationInput,
 } from '@/lib/registrar-api';
-import { assetList } from '@/lib/academics';
+import { assetList, listAll } from '@/lib/academics';
 import { PageHeading } from '@/components/page-heading';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -76,9 +76,9 @@ function AdmissionsInner() {
   };
 
   const approve = useMutation({
-    mutationFn: (id: string) => approveApplication(id),
+    mutationFn: ({ id, batchId }: { id: string; batchId?: string }) => approveApplication(id, batchId),
     onSuccess: (r) => {
-      setFeedback(`Approved — ${r.student.studentId} created. Temp credentials: ${r.credentials.email} / ${r.credentials.tempPassword}`);
+      setFeedback(`Approved — ${r.student.studentId} created. Temp credentials: ${r.credentials.email} / ${r.credentials.tempPassword}${r.batch ? (r.batch.placed ? ' Placed in the batch.' : ` Not placed in the batch: ${r.batch.message}`) : ' No batch yet: assign one in Batch Management.'}`);
       invalidate();
     },
     onError: (e) => setFeedback((e as Error).message),
@@ -172,7 +172,7 @@ function AdmissionsInner() {
                           </Button>
                         ) : null}
                         {['PENDING', 'REVIEWING', 'APPROVED'].includes(a.status) ? (
-                          <Button variant="ghost" size="sm" className="text-primary" onClick={() => approve.mutate(a.id)} disabled={approve.isPending}>
+                          <Button variant="ghost" size="sm" className="text-primary" onClick={() => approve.mutate({ id: a.id })} disabled={approve.isPending}>
                             <UserCheck className="h-4 w-4" /> Approve
                           </Button>
                         ) : null}
@@ -199,7 +199,7 @@ function AdmissionsInner() {
           detail={detail}
           onClose={closeDetail}
           onUpdated={invalidate}
-          onApprove={() => approve.mutate(selectedId)}
+          onApprove={(batchId) => approve.mutate({ id: selectedId, batchId })}
           onReject={() => reject.mutate(selectedId)}
           onReview={() => review.mutate(selectedId)}
           approving={approve.isPending}
@@ -223,7 +223,7 @@ function ApplicationDetail({
   detail: UseQueryResult<AdmissionApplication>;
   onClose: () => void;
   onUpdated: () => void;
-  onApprove: () => void;
+  onApprove: (batchId?: string) => void;
   onReject: () => void;
   onReview: () => void;
   approving: boolean;
@@ -233,10 +233,15 @@ function ApplicationDetail({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [feedback2, setFeedback2] = useState<string | null>(null);
+  const [batchId, setBatchId] = useState<string | null>(null);
   const qc = useQueryClient();
 
   const programs = useQuery({ queryKey: ['academics-refs-programs'], queryFn: () => assetList('programs') });
   const campuses = useQuery({ queryKey: ['registrar-refs-campuses'], queryFn: listCampuses });
+  const batches = useQuery({
+    queryKey: ['academics-refs-batches-rows'],
+    queryFn: () => listAll<{ id: string; code: string; name: string; programId: string; status: string }>('batches'),
+  });
 
   const save = useMutation({
     mutationFn: (payload: UpdateApplicationInput) => updateApplication(a!.id, payload),
@@ -413,6 +418,25 @@ function ApplicationDetail({
               </Section>
             ) : null}
 
+            {['PENDING', 'REVIEWING', 'APPROVED'].includes(a.status) ? (
+              <Section title="Batch on approval">
+                <select
+                  value={batchId ?? a.batchId ?? ''}
+                  onChange={(e) => setBatchId(e.target.value)}
+                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                >
+                  <option value="">Assign later…</option>
+                  {(batches.data ?? [])
+                    .filter((b) => b.status !== 'CLOSED' && (!a.programId || b.programId === a.programId))
+                    .map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.code} - {b.name}
+                      </option>
+                    ))}
+                </select>
+              </Section>
+            ) : null}
+
             <div className="flex flex-wrap gap-2 border-t pt-4">
               {a.status === 'PENDING' ? (
                 <Button variant="outline" onClick={onReview} disabled={approving || rejecting}>
@@ -420,7 +444,7 @@ function ApplicationDetail({
                 </Button>
               ) : null}
               {['PENDING', 'REVIEWING', 'APPROVED'].includes(a.status) ? (
-                <Button className="text-primary" variant="outline" onClick={onApprove} disabled={approving || rejecting}>
+                <Button className="text-primary" variant="outline" onClick={() => onApprove(batchId ?? a.batchId ?? undefined)} disabled={approving || rejecting}>
                   <UserCheck className="mr-1 h-4 w-4" /> {approving ? 'Approving…' : 'Approve & enrol'}
                 </Button>
               ) : null}

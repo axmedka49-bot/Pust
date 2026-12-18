@@ -454,7 +454,7 @@ export class ReportsService {
       totalCollected: round2(totalCollected),
       totalOutstanding: round2(totalOutstanding),
       collectionRate: pct(totalCollected, totalBilled),
-      totalPayments: payments.length,
+      totalPayments: payments.filter((p) => p.amount > 0).length,
       byFeeType,
       monthly,
       outstandingAging,

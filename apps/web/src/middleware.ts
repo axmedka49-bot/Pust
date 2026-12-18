@@ -37,7 +37,8 @@ export function middleware(request: NextRequest) {
   }
 
   if (isAuthRoute && authed) {
-    return NextResponse.redirect(new URL('/dashboard', request.url));
+    // The root page sends each person to the home page for their role.
+    return NextResponse.redirect(new URL('/', request.url));
   }
 
   return NextResponse.next();

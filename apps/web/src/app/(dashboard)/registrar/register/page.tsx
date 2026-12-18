@@ -13,7 +13,16 @@ import {
   RegisterGuardianInput,
   RegisterDocumentInput,
 } from '@/lib/registrar-api';
-import { assetList, type ListResult } from '@/lib/academics';
+import { assetList, listAll, type ListResult } from '@/lib/academics';
+
+interface BatchRef {
+  id: string;
+  code: string;
+  name: string;
+  programId: string;
+  admissionYearId: string | null;
+  status: string;
+}
 
 interface FacultyRef {
   id: string;
@@ -87,6 +96,10 @@ export default function RegisterStudentPage() {
     queryFn: () => assetList('academic-years'),
   });
   const campuses = useQuery({ queryKey: ['registrar-refs-campuses'], queryFn: listCampuses });
+  const batches = useQuery({
+    queryKey: ['academics-refs-batches-rows'],
+    queryFn: () => listAll<BatchRef>('batches'),
+  });
 
   const set = (key: string, value: string) => setForm((p) => ({ ...p, [key]: value }));
 
@@ -136,6 +149,7 @@ export default function RegisterStudentPage() {
         address: form.address || undefined,
         campusId: form.campusId || undefined,
         programId: form.programId || undefined,
+        batchId: form.batchId || undefined,
         program: form.program || undefined,
         department: form.department || undefined,
         yearOfStudy,
@@ -245,7 +259,7 @@ export default function RegisterStudentPage() {
                   const next = e.target.value;
                   setFacultyId(next);
                   setDepartmentId('');
-                  setForm((p) => ({ ...p, programId: '', program: '' }));
+                  setForm((p) => ({ ...p, programId: '', program: '', batchId: '' }));
                 }}
                 className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
               >
@@ -263,7 +277,7 @@ export default function RegisterStudentPage() {
                 onChange={(e) => {
                   const next = e.target.value;
                   setDepartmentId(next);
-                  setForm((p) => ({ ...p, programId: '', program: '' }));
+                  setForm((p) => ({ ...p, programId: '', program: '', batchId: '' }));
                 }}
                 disabled={!facultyId}
                 className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-50"
@@ -282,8 +296,12 @@ export default function RegisterStudentPage() {
               <select
                 value={form.programId ?? ''}
                 onChange={(e) => {
-                  set('programId', e.target.value);
-                  set('program', e.target.selectedOptions[0]?.text ?? '');
+                  setForm((p) => ({
+                    ...p,
+                    programId: e.target.value,
+                    program: e.target.selectedOptions[0]?.text ?? '',
+                    batchId: '',
+                  }));
                 }}
                 disabled={!departmentId}
                 className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-50"
@@ -295,6 +313,27 @@ export default function RegisterStudentPage() {
                     <option key={p.id} value={p.id}>
                       {p.code ? `${p.code} - ` : ''}
                       {p.name}
+                    </option>
+                  ))}
+              </select>
+            </Field>
+            <Field label="Batch (optional)">
+              <select
+                value={form.batchId ?? ''}
+                onChange={(e) => {
+                  const batch = (batches.data ?? []).find((b) => b.id === e.target.value);
+                  const year = (academicYears.data ?? []).find((y) => y.id === batch?.admissionYearId);
+                  setForm((p) => ({ ...p, batchId: e.target.value, intakeYear: year?.label ?? p.intakeYear ?? '' }));
+                }}
+                disabled={!form.programId}
+                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-50"
+              >
+                <option value="">Assign later…</option>
+                {(batches.data ?? [])
+                  .filter((b) => b.programId === form.programId && b.status !== 'CLOSED')
+                  .map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.code} - {b.name}
                     </option>
                   ))}
               </select>

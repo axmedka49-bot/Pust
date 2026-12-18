@@ -14,6 +14,7 @@ import { assetList } from '@/lib/academics';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Pager, usePaged } from './pager';
 import { StatusBadge, CardShell, TableShell, TitleCase, fmt, selectCls } from './shared';
 import { TableRow, TableCell } from '@/components/ui/table';
 
@@ -35,6 +36,10 @@ export function FeeStructureTab() {
   const [facultyId, setFacultyId] = useState('');
   const [departmentId, setDepartmentId] = useState('');
   const [yearOfStudy, setYearOfStudy] = useState('');
+  const [academicYearId, setAcademicYearId] = useState('');
+  const [semesterNumber, setSemesterNumber] = useState('');
+  const [batchId, setBatchId] = useState('');
+  const [studentType, setStudentType] = useState<'ALL' | 'NEW' | 'CONTINUING'>('ALL');
 
   const list = useQuery({
     queryKey: ['finance-fee-structures', search, type],
@@ -43,7 +48,10 @@ export function FeeStructureTab() {
   const programs = useQuery({ queryKey: ['finance-programs'], queryFn: () => assetList('programs') });
   const faculties = useQuery({ queryKey: ['finance-faculties'], queryFn: () => assetList('faculties') });
   const departments = useQuery({ queryKey: ['finance-departments'], queryFn: () => assetList('departments') });
+  const years = useQuery({ queryKey: ['finance-academic-years'], queryFn: () => assetList('academic-years') });
+  const batches = useQuery({ queryKey: ['finance-batches'], queryFn: () => assetList('batches') });
 
+  const { rows: feeRows, pager } = usePaged(list.data ?? [], 'fee structures');
   const invalidate = () => qc.invalidateQueries({ queryKey: ['finance-fee-structures'] });
 
   const create = useMutation({
@@ -60,6 +68,10 @@ export function FeeStructureTab() {
         facultyId: applyTo === 'FACULTY' ? facultyId || undefined : undefined,
         departmentId: applyTo === 'DEPARTMENT' ? departmentId || undefined : undefined,
         yearOfStudy: applyTo === 'YEAR_OF_STUDY' && yearOfStudy ? Number(yearOfStudy) : undefined,
+        academicYearId: academicYearId || undefined,
+        semesterNumber: semesterNumber ? Number(semesterNumber) : undefined,
+        batchId: batchId || undefined,
+        studentType,
       }),
     onSuccess: () => {
       setCode('');
@@ -70,6 +82,10 @@ export function FeeStructureTab() {
       setFacultyId('');
       setDepartmentId('');
       setYearOfStudy('');
+      setAcademicYearId('');
+      setSemesterNumber('');
+      setBatchId('');
+      setStudentType('ALL');
       invalidate();
     },
   });
@@ -83,7 +99,7 @@ export function FeeStructureTab() {
     <div className="space-y-6">
       <CardShell
         title="Add fee structure"
-        description="Define a fee template. When billed to a student it becomes a tuition charge."
+        description="Define a fee template. When billed to a student it becomes an invoice."
         icon={<Plus className="h-5 w-5" />}
       >
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -165,6 +181,40 @@ export function FeeStructureTab() {
             </div>
           )}
         </div>
+        <p className="mb-2 mt-5 text-sm font-medium">Only charge it when… <span className="font-normal text-muted-foreground">(leave empty to charge it every time)</span></p>
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <div className="space-y-1.5">
+            <Label>Academic year</Label>
+            <select value={academicYearId} onChange={(e) => setAcademicYearId(e.target.value)} className={selectCls}>
+              <option value="">Any year</option>
+              {(years.data ?? []).map((y) => <option key={y.id} value={y.id}>{y.label}</option>)}
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <Label>Semester of the year</Label>
+            <select value={semesterNumber} onChange={(e) => setSemesterNumber(e.target.value)} className={selectCls}>
+              <option value="">Any semester</option>
+              <option value="1">Semester 1</option>
+              <option value="2">Semester 2</option>
+              <option value="3">Semester 3</option>
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <Label>Batch</Label>
+            <select value={batchId} onChange={(e) => setBatchId(e.target.value)} className={selectCls}>
+              <option value="">Any batch</option>
+              {(batches.data ?? []).map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <Label>Student</Label>
+            <select value={studentType} onChange={(e) => setStudentType(e.target.value as 'ALL')} className={selectCls}>
+              <option value="ALL">New and continuing</option>
+              <option value="NEW">New students only</option>
+              <option value="CONTINUING">Continuing students only</option>
+            </select>
+          </div>
+        </div>
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <Input placeholder="Description (optional)" value={description} onChange={(e) => setDescription(e.target.value)} className="max-w-md" />
           <Button size="sm" onClick={() => create.mutate()} disabled={create.isPending || !code || !name || !amount}>
@@ -191,7 +241,7 @@ export function FeeStructureTab() {
       >
         <div className="overflow-x-auto">
           <TableShell loading={list.isLoading} error={list.error as Error} headers={['Code', 'Name', 'Type', 'Amount', 'Scope', 'Year', 'Status', '']}>
-            {(list.data ?? []).map((fee: FeeStructure) => (
+            {feeRows.map((fee: FeeStructure) => (
               <TableRow key={fee.id}>
                 <TableCell className="font-mono text-sm">{fee.code}</TableCell>
                 <TableCell>
@@ -205,6 +255,10 @@ export function FeeStructureTab() {
                   {fee.program ? ` · ${fee.program.name}` : null}
                   {fee.faculty ? ` · ${fee.faculty.name}` : null}
                   {fee.department ? ` · ${fee.department.name}` : null}
+                  {fee.academicYear ? <div className="text-xs text-muted-foreground">Year {fee.academicYear.name}</div> : null}
+                  {fee.semesterNumber ? <div className="text-xs text-muted-foreground">Semester {fee.semesterNumber}</div> : null}
+                  {fee.batch ? <div className="text-xs text-muted-foreground">Batch {fee.batch.name}</div> : null}
+                  {fee.studentType !== 'ALL' ? <div className="text-xs text-muted-foreground">{fee.studentType === 'NEW' ? 'New students' : 'Continuing students'}</div> : null}
                 </TableCell>
                 <TableCell className="text-sm">{fee.yearOfStudy ?? '—'}</TableCell>
                 <TableCell>
@@ -219,6 +273,7 @@ export function FeeStructureTab() {
             ))}
           </TableShell>
         </div>
+        <Pager {...pager} />
       </CardShell>
     </div>
   );

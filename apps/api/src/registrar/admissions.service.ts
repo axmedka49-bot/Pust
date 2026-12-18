@@ -8,6 +8,7 @@ import { randomBytes } from 'crypto';
 import { Prisma, StudentGender, StudentStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { MovementsService } from '../academics/movements.service';
 import {
   ApproveApplicationDto,
   CreateApplicationDto,
@@ -22,6 +23,7 @@ export class AdmissionsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly movements: MovementsService,
   ) {}
 
   // ------------------------------------------------------------------ Queries
@@ -69,6 +71,7 @@ export class AdmissionsService {
       include: {
         program: true,
         campus: true,
+        batch: { select: { id: true, name: true, code: true } },
         studentProfile: { include: { guardians: true, documents: true, user: true } },
       },
     });
@@ -188,6 +191,17 @@ export class AdmissionsService {
       throw new BadRequestException(`Cannot approve an application in status ${application.status}`);
     }
 
+    // Check the batch before an account is created, so a bad choice changes nothing.
+    const batchId = dto.batchId ?? application.batchId ?? undefined;
+    if (batchId) {
+      const batch = await this.prisma.batch.findUnique({ where: { id: batchId } });
+      if (!batch) throw new BadRequestException('Batch not found');
+      if (batch.status === 'CLOSED') throw new BadRequestException('This batch is closed');
+      if (application.programId && application.programId !== batch.programId) {
+        throw new BadRequestException('The batch does not belong to the applicant\'s program');
+      }
+    }
+
     const existingUser = await this.prisma.user.findUnique({
       where: { email: application.email },
     });
@@ -257,9 +271,24 @@ export class AdmissionsService {
       include: { guardians: true, documents: true },
     });
 
+    // The student exists now; a full batch must not undo the approval, so report it instead.
+    let batchResult: { placed: boolean; message?: string } | undefined;
+    if (batchId) {
+      try {
+        await this.movements.assignBatch(
+          { studentProfileIds: [profile.id], batchId, reason: 'Placed on admission' },
+          actorId ?? '',
+        );
+        batchResult = { placed: true };
+      } catch (e) {
+        batchResult = { placed: false, message: (e as Error).message };
+      }
+    }
+
     const updated = await this.prisma.admissionApplication.update({
       where: { id },
       data: {
+        batchId: batchId ?? null,
         status: 'ENROLLED',
         studentProfileId: profile.id,
         intakeYear: dto.intakeYear ?? application.intakeYear,
@@ -275,7 +304,7 @@ export class AdmissionsService {
       action: 'registrar.admission.approve',
       entityType: 'AdmissionApplication',
       entityId: id,
-      meta: { studentId, userId: user.id },
+      meta: { studentId, userId: user.id, batchId, batchPlaced: batchResult?.placed },
     });
 
     return {
@@ -287,6 +316,7 @@ export class AdmissionsService {
         status: StudentStatus.ACTIVE,
       },
       credentials: { email: application.email, tempPassword, emailVerified: false },
+      batch: batchResult,
     };
   }
 
@@ -296,11 +326,6 @@ export class AdmissionsService {
     return app;
   }
 
-  async withdraw(id: string, actorId?: string) {
-    const app = await this.setStatus(id, 'WITHDRAWN');
-    await this.audit.record({ userId: actorId, action: 'registrar.admission.withdraw', entityType: 'AdmissionApplication', entityId: id });
-    return app;
-  }
 
   // ---------------------------------------------------------------- helpers
   private async setStatus(id: string, status: string, extra: { notes?: string } = {}) {

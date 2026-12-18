@@ -1,5 +1,6 @@
 'use client';
 
+import { currencySymbol } from '@/lib/currency';
 import { useQuery } from '@tanstack/react-query';
 import { Download, Receipt, Wallet } from 'lucide-react';
 import { toast } from 'sonner';
@@ -26,7 +27,7 @@ function statusVariant(s: string): 'default' | 'secondary' | 'destructive' | 'ou
   }
 }
 
-const fmt = (n: number) => `$${n.toFixed(2)}`;
+const fmt = (n: number) => `${currencySymbol()}${n.toFixed(2)}`;
 
 export default function StudentFeesPage() {
   const { data, isLoading, isError, error } = useQuery({
@@ -38,7 +39,7 @@ export default function StudentFeesPage() {
     <div className="space-y-6">
       <PageHeading
         title="Fees"
-        description="Invoices and outstanding balance. Payments are recorded by the finance office — visit or contact them to settle a bill."
+        description="Your invoices and what you still owe. The finance office records payments: visit or contact them to settle a bill."
         backHref="/student"
         backLabel="Dashboard"
       />
@@ -47,7 +48,7 @@ export default function StudentFeesPage() {
         <Card>
           <CardContent className="p-6">
             <p className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Receipt className="h-4 w-4" /> Total billed
+              <Receipt className="h-4 w-4" /> Total invoiced
             </p>
             <p className="mt-2 text-2xl font-semibold">{data ? fmt(data.totalBilled) : '—'}</p>
           </CardContent>
@@ -62,7 +63,7 @@ export default function StudentFeesPage() {
         </Card>
         <Card>
           <CardContent className="p-6">
-            <p className="text-sm text-muted-foreground">Outstanding</p>
+            <p className="text-sm text-muted-foreground">Still to pay</p>
             <p className="mt-2 text-2xl font-semibold text-destructive">{data ? fmt(data.totalDue) : '—'}</p>
           </CardContent>
         </Card>
@@ -100,6 +101,20 @@ export default function StudentFeesPage() {
                     <TableCell>
                       <span className="font-medium">{i.item}</span>
                       {i.description && <div className="text-xs text-muted-foreground">{i.description}</div>}
+                      {i.installments?.length ? (
+                        <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
+                          {i.installments.map((p, n) => {
+                            const before = i.installments!.slice(0, n).reduce((s, x) => s + x.amount, 0);
+                            const done = i.paidAmount - before >= p.amount - 0.004;
+                            const late = !done && new Date(p.dueDate) < new Date();
+                            return (
+                              <li key={p.seq} className={done ? 'text-emerald-600' : late ? 'text-destructive' : undefined}>
+                                {p.seq}. {fmt(p.amount)} due {new Date(p.dueDate).toLocaleDateString()} · {done ? 'paid' : late ? 'overdue' : 'upcoming'}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      ) : null}
                     </TableCell>
                     <TableCell>{fmt(i.amount)}</TableCell>
                     <TableCell>{fmt(i.paidAmount)}</TableCell>

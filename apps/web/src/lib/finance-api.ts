@@ -1,7 +1,7 @@
 import { api } from './api';
 
 export type InvoiceStatus = 'DRAFT' | 'PENDING' | 'PARTIALLY_PAID' | 'PAID' | 'OVERDUE' | 'CANCELLED';
-export type PaymentMethod = 'CARD' | 'BANK_TRANSFER' | 'MOBILE_MONEY' | 'CHEQUE' | 'SCHOLARSHIP';
+export type PaymentMethod = 'CASH' | 'CARD' | 'BANK_TRANSFER' | 'MOBILE_MONEY' | 'CHEQUE' | 'SCHOLARSHIP' | 'STUDENT_CREDIT';
 export type FeeType = 'TUITION' | 'REGISTRATION' | 'ACCOMMODATION' | 'LIBRARY' | 'LAB' | 'SPORTS' | 'MEDICAL' | 'OTHER';
 export type FeeApplyTo = 'ALL' | 'PROGRAM' | 'FACULTY' | 'DEPARTMENT' | 'CAMPUS' | 'YEAR_OF_STUDY';
 export type DiscountType = 'PERCENTAGE' | 'FIXED';
@@ -19,26 +19,47 @@ export interface FinanceStudent {
 
 export interface Payment {
   id: string;
+  receiptNumber: string;
   invoiceId: string;
+  /** Applied to the invoice. Negative on a reversal. */
   amount: number;
+  /** Received above the balance and kept as student credit. */
+  excess: number;
   method: PaymentMethod;
   ref: string | null;
   paidAt: string;
+  recorder?: { firstName: string; lastName: string } | null;
+  reversalOfId?: string | null;
+  reversalReason?: string | null;
+  reversal?: { receiptNumber: string } | null;
+  reversalOf?: { receiptNumber: string } | null;
+}
+
+export interface CreditEntry {
+  id: string;
+  amount: number;
+  reason: string;
+  createdAt: string;
 }
 
 export interface Invoice {
   id: string;
+  number: string;
   studentProfileId: string;
   item: string;
   description: string | null;
   amount: number;
+  discountAmount: number;
+  scholarshipAmount: number;
   paidAmount: number;
   feeType: FeeType | null;
+  semester?: { name: string } | null;
   dueDate: string | null;
   status: InvoiceStatus;
   createdAt: string;
   studentProfile: FinanceStudent;
   payments?: Payment[];
+  installments?: { seq: number; amount: number; dueDate: string }[];
 }
 
 export interface FeeStructure {
@@ -51,30 +72,16 @@ export interface FeeStructure {
   frequency: string;
   applyTo: FeeApplyTo;
   yearOfStudy: number | null;
+  semesterNumber: number | null;
+  studentType: 'ALL' | 'NEW' | 'CONTINUING';
+  academicYear?: { id: string; name: string } | null;
+  batch?: { id: string; name: string } | null;
   active: boolean;
   program: { id: string; name: string } | null;
   faculty: { id: string; name: string } | null;
   department: { id: string; name: string } | null;
   campus: { id: string; name: string } | null;
-  _count?: { tuitions?: number };
-}
-
-export interface Tuition {
-  id: string;
-  studentProfileId: string;
-  item: string;
-  description: string | null;
-  amount: number;
-  discountAmount: number;
-  scholarshipAmount: number;
-  netAmount: number;
-  paidAmount: number;
-  status: InvoiceStatus;
-  dueDate: string | null;
-  createdAt: string;
-  semester: { id: string; name: string } | null;
-  studentProfile: FinanceStudent;
-  invoice: Invoice | null;
+  _count?: { invoices?: number };
 }
 
 export interface Scholarship {
@@ -197,7 +204,7 @@ export interface FinancialReports {
     totalNet: number;
     paidNet: number;
   };
-  tuition: {
+  billing: {
     billed: number;
     discounts: number;
     scholarships: number;
@@ -221,6 +228,9 @@ export function listInvoices(params?: {
   status?: InvoiceStatus;
   feeType?: FeeType;
   studentProfileId?: string;
+  programId?: string;
+  batchId?: string;
+  semesterId?: string;
 }) {
   const q = new URLSearchParams(
     Object.entries(params ?? {}).filter(([, v]) => v !== undefined && v !== '') as [string, string][],
@@ -235,23 +245,62 @@ export function createInvoice(data: {
   amount: number;
   feeType?: FeeType;
   dueDate?: string;
+  semesterId?: string;
+  discountId?: string;
+  scholarshipId?: string;
+  installments?: number;
+  intervalMonths?: number;
 }) {
   return api<Invoice>('/api/v1/finance/invoices', { method: 'POST', body: data });
 }
 
-export function updateInvoice(id: string, data: Record<string, unknown>) {
-  return api<Invoice>(`/api/v1/finance/invoices/${id}`, { method: 'PATCH', body: data });
+export function setInvoiceInstallments(id: string, data: { installments: number; firstDueDate: string; intervalMonths?: number }) {
+  return api<Invoice>(`/api/v1/finance/invoices/${id}/installments`, { method: 'POST', body: data });
 }
+
+export interface FinanceSettings {
+  autoBillOnRegistration: boolean;
+  defaultInstallments: number;
+  dueDaysAfterRegistration: number;
+  cancelOnWithdrawal: boolean;
+  rebillOnProgramChange: boolean;
+}
+export const financeSettings = () => api<FinanceSettings>('/api/v1/finance/settings');
+export const updateFinanceSettings = (data: Partial<FinanceSettings>) => api<FinanceSettings>('/api/v1/finance/settings', { method: 'PATCH', body: data });
+
+export interface WithdrawalInvoice {
+  id: string; number: string; item: string; semester: string | null; amount: number; paidAmount: number;
+  withdrawnAt: string | null; studentId: string; name: string;
+}
+export const withdrawalReview = () => api<WithdrawalInvoice[]>('/api/v1/finance/withdrawals');
+export const refundInvoice = (id: string, data: { refundPercent: number; reason: string }) =>
+  api<{ credit: number; kept: number }>(`/api/v1/finance/invoices/${id}/refund`, { method: 'POST', body: data });
 
 export function recordPayment(id: string, data: { amount: number; method?: PaymentMethod; ref?: string }) {
   return api<Invoice>(`/api/v1/finance/invoices/${id}/payments`, { method: 'POST', body: data });
+}
+
+export function applyCredit(invoiceId: string, amount?: number) {
+  return api<Invoice>(`/api/v1/finance/invoices/${invoiceId}/apply-credit`, { method: 'POST', body: amount ? { amount } : {} });
+}
+
+export function reversePayment(paymentId: string, reason: string) {
+  return api<Payment>(`/api/v1/finance/payments/${paymentId}/reverse`, { method: 'POST', body: { reason } });
+}
+
+export function getStudentCredit(studentProfileId: string) {
+  return api<{ balance: number; entries: CreditEntry[] }>(`/api/v1/finance/students/${studentProfileId}/credit`);
+}
+
+export function refundStudentCredit(studentProfileId: string, amount: number, reason: string) {
+  return api<CreditEntry>(`/api/v1/finance/students/${studentProfileId}/credit/refund`, { method: 'POST', body: { amount, reason } });
 }
 
 export function cancelInvoice(id: string) {
   return api<Invoice>(`/api/v1/finance/invoices/${id}/cancel`, { method: 'POST' });
 }
 
-export function listPayments(params?: { page?: number; limit?: number; method?: string; search?: string }) {
+export function listPayments(params?: { page?: number; limit?: number; method?: string; search?: string; programId?: string; batchId?: string; semesterId?: string }) {
   const q = new URLSearchParams(
     Object.entries(params ?? {}).filter(([, v]) => v !== undefined && v !== '') as [string, string][],
   ).toString();
@@ -279,6 +328,10 @@ export function createFeeStructure(data: {
   departmentId?: string;
   campusId?: string;
   yearOfStudy?: number;
+  academicYearId?: string;
+  semesterNumber?: number;
+  batchId?: string;
+  studentType?: 'ALL' | 'NEW' | 'CONTINUING';
 }) {
   return api<FeeStructure>('/api/v1/finance/fee-structures', { method: 'POST', body: data });
 }
@@ -287,31 +340,14 @@ export function updateFeeStructure(id: string, data: Record<string, unknown>) {
   return api<FeeStructure>(`/api/v1/finance/fee-structures/${id}`, { method: 'PATCH', body: data });
 }
 
-// ---- Tuition ----
-export function listTuitions(params?: { page?: number; limit?: number; search?: string; status?: string; semesterId?: string }) {
-  const q = new URLSearchParams(
-    Object.entries(params ?? {}).filter(([, v]) => v !== undefined && v !== '') as [string, string][],
-  ).toString();
-  return api<Paginated<Tuition>>(`/api/v1/finance/tuitions${q ? `?${q}` : ''}`);
+// ---- Bulk billing ----
+export function bulkBillSemester(data: { semesterId: string; programId?: string; batchId?: string; studentProfileIds?: string[]; dueDate?: string; installments?: number; intervalMonths?: number }) {
+  return api<{ ok: boolean; billed: number; skipped: number; total: number }>('/api/v1/finance/invoices/bulk-bill', { method: 'POST', body: data });
 }
 
-export function createTuition(data: {
-  studentProfileId: string;
-  item: string;
-  description?: string;
-  amount: number;
-  semesterId?: string;
-  feeStructureId?: string;
-  scholarshipId?: string;
-  discountId?: string;
-  dueDate?: string;
-  generateInvoice?: boolean;
-}) {
-  return api<Tuition>('/api/v1/finance/tuitions', { method: 'POST', body: data });
-}
-
-export function bulkBillSemester(data: { semesterId: string; programId?: string; dueDate?: string }) {
-  return api<{ ok: boolean; billed: number; skipped: number; total: number }>('/api/v1/finance/tuitions/bulk-bill', { method: 'POST', body: data });
+export function previewBulkBill(p: { semesterId: string; programId?: string; batchId?: string }) {
+  const q = new URLSearchParams(Object.entries(p).filter(([, v]) => v) as [string, string][]).toString();
+  return api<import('./finance-bill-types').BillPreview>(`/api/v1/finance/invoices/bulk-bill/preview?${q}`);
 }
 
 // ---- Scholarships & awards ----
@@ -397,69 +433,8 @@ export function updateExpense(id: string, data: Record<string, unknown>) {
   return api<Expense>(`/api/v1/finance/expenses/${id}`, { method: 'PATCH', body: data });
 }
 
-// ---- Employees ----
-export function listEmployees(params?: { search?: string; active?: string }) {
-  const q = new URLSearchParams(
-    Object.entries(params ?? {}).filter(([, v]) => v !== undefined && v !== '') as [string, string][],
-  ).toString();
-  return api<Employee[]>(`/api/v1/finance/employees${q ? `?${q}` : ''}`);
-}
-
-export function createEmployee(data: {
-  employeeId: string;
-  firstName: string;
-  lastName: string;
-  email?: string;
-  phone?: string;
-  designation?: string;
-  department?: string;
-  campusId?: string;
-  baseSalary?: number;
-  bankName?: string;
-  bankAccount?: string;
-}) {
-  return api<Employee>('/api/v1/finance/employees', { method: 'POST', body: data });
-}
-
-export function updateEmployee(id: string, data: Record<string, unknown>) {
-  return api<Employee>(`/api/v1/finance/employees/${id}`, { method: 'PATCH', body: data });
-}
-
-// ---- Payroll ----
-export function listPayrollRuns() {
-  return api<PayrollRun[]>('/api/v1/finance/payroll');
-}
-
-export function getPayrollRun(id: string) {
-  return api<PayrollRun>(`/api/v1/finance/payroll/${id}`);
-}
-
-export function createPayrollRun(data: { title: string; period: string; startDate?: string; endDate?: string }) {
-  return api<PayrollRun>('/api/v1/finance/payroll', { method: 'POST', body: data });
-}
-
-export function updatePayrollRun(id: string, data: Record<string, unknown>) {
-  return api<PayrollRun>(`/api/v1/finance/payroll/${id}`, { method: 'PATCH', body: data });
-}
-
-export function processPayrollRun(id: string) {
-  return api<PayrollRun>(`/api/v1/finance/payroll/${id}/process`, { method: 'POST' });
-}
-
-export function payPayrollRun(id: string) {
-  return api<PayrollRun>(`/api/v1/finance/payroll/${id}/pay`, { method: 'POST' });
-}
-
-export function cancelPayrollRun(id: string) {
-  return api<PayrollRun>(`/api/v1/finance/payroll/${id}/cancel`, { method: 'POST' });
-}
-
-export function updatePayrollItem(
-  runId: string,
-  itemId: string,
-  data: { basicPay?: number; allowances?: number; deductions?: number },
-) {
-  return api<PayrollItemRow>(`/api/v1/finance/payroll/${runId}/items/${itemId}`, { method: 'PATCH', body: data });
+export function setExpenseStatus(id: string, status: ExpenseStatus) {
+  return api<Expense>(`/api/v1/finance/expenses/${id}/status`, { method: 'POST', body: { status } });
 }
 
 // ---- Reports ----
@@ -485,4 +460,119 @@ export async function downloadPaymentReceipt(paymentId: string, fileName?: strin
   a.click();
   a.remove();
   URL.revokeObjectURL(objectUrl);
+}
+// ---- Financial clearance ----
+export type ClearancePurpose = 'REGISTRATION' | 'EXAMINATION' | 'RESULTS' | 'GRADUATION';
+export type ClearanceStatus = 'CLEARED' | 'PARTIALLY_CLEARED' | 'NOT_CLEARED' | 'EXEMPTED' | 'SPONSORED' | 'UNDER_REVIEW';
+export type ClearanceExceptionKind = 'EXEMPTED' | 'SPONSORED' | 'UNDER_REVIEW';
+
+export interface ClearancePolicy {
+  purpose: ClearancePurpose;
+  required: boolean;
+  allowedBalance: number;
+  overdueOnly: boolean;
+}
+
+export interface ClearanceRow {
+  id: string;
+  studentId: string;
+  name: string;
+  program: string | null;
+  batch: string | null;
+  status: ClearanceStatus;
+  balance: number;
+  billed: number;
+  paid: number;
+  blocked: boolean;
+  note?: string;
+}
+
+export interface ClearanceException {
+  id: string;
+  kind: ClearanceExceptionKind;
+  sponsorName: string | null;
+  reason: string;
+  purposes: ClearancePurpose[];
+  validFrom: string;
+  validUntil: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+  studentProfile: { studentId: string; user: { firstName: string; lastName: string } };
+}
+
+export function clearancePolicies() {
+  return api<ClearancePolicy[]>('/api/v1/finance/clearance/policies');
+}
+
+export function updateClearancePolicy(purpose: ClearancePurpose, data: Partial<Omit<ClearancePolicy, 'purpose'>>) {
+  return api<ClearancePolicy>(`/api/v1/finance/clearance/policies/${purpose}`, { method: 'PATCH', body: data });
+}
+
+export function listClearance(params: { purpose: ClearancePurpose; search?: string; status?: string; programId?: string; batchId?: string; semesterId?: string; page?: number; limit?: number }) {
+  const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== '') as [string, string][]).toString();
+  return api<{ data: ClearanceRow[]; meta: { page: number; total: number; totalPages: number; counts: Record<string, number> } }>(
+    `/api/v1/finance/clearance/students?${q}`,
+  );
+}
+
+export function listClearanceExceptions(active = false) {
+  return api<ClearanceException[]>(`/api/v1/finance/clearance/exceptions${active ? '?active=true' : ''}`);
+}
+
+export function createClearanceException(data: {
+  studentProfileId: string;
+  kind: ClearanceExceptionKind;
+  sponsorName?: string;
+  reason: string;
+  purposes?: ClearancePurpose[];
+  validUntil?: string;
+}) {
+  return api<ClearanceException>('/api/v1/finance/clearance/exceptions', { method: 'POST', body: data });
+}
+
+export function revokeClearanceException(id: string) {
+  return api<ClearanceException>(`/api/v1/finance/clearance/exceptions/${id}/revoke`, { method: 'POST' });
+}
+
+// ---- Reports ----
+export type CollectionGroup = 'day' | 'cashier' | 'method' | 'program' | 'batch' | 'semester';
+interface ReportWho { programId?: string; batchId?: string; semesterId?: string }
+const qs = (o: object) => {
+  const q = new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined && v !== '') as [string, string][]).toString();
+  return q ? `?${q}` : '';
+};
+
+export interface OutstandingRow {
+  id: string; studentId: string; name: string; program: string | null; batch: string | null;
+  billed: number; paid: number; balance: number; overdue: number; oldestDue: string | null; openInvoices: number;
+}
+export function outstandingReport(p: ReportWho & { overdueOnly?: boolean; search?: string }) {
+  return api<{ data: OutstandingRow[]; totals: { students: number; balance: number; overdue: number } }>(
+    `/api/v1/finance/report/outstanding${qs({ ...p, overdueOnly: p.overdueOnly ? 'true' : undefined })}`,
+  );
+}
+
+export interface CollectionRow { label: string; count: number; received: number; reversed: number; net: number }
+export function collectionsReport(p: ReportWho & { groupBy: CollectionGroup; from?: string; to?: string }) {
+  return api<{ groupBy: CollectionGroup; data: CollectionRow[]; totals: { payments: number; received: number; reversed: number; net: number } }>(
+    `/api/v1/finance/report/collections${qs(p)}`,
+  );
+}
+
+interface AidWho { studentProfileId: string; studentId: string; name: string; program: string | null; batch: string | null }
+export function aidReport(p: ReportWho) {
+  return api<{
+    scholarships: (AidWho & { scholarship: string; amount: number; expiresAt: string | null })[];
+    sponsored: (AidWho & { kind: ClearanceExceptionKind; sponsor: string | null; reason: string; validUntil: string | null })[];
+    discounts: (AidWho & { amount: number })[];
+  }>(`/api/v1/finance/report/aid${qs(p)}`);
+}
+
+export interface StatementEntry { date: string; type: 'INVOICE' | 'PAYMENT' | 'REVERSAL'; reference: string; description: string; charge: number; payment: number; balance: number }
+export function studentStatement(studentProfileId: string) {
+  return api<{
+    student: { id: string; studentId: string; name: string; program: string | null; batch: string | null };
+    ledger: StatementEntry[];
+    totals: { billed: number; paid: number; balance: number; credit: number };
+  }>(`/api/v1/finance/report/statement/${studentProfileId}`);
 }

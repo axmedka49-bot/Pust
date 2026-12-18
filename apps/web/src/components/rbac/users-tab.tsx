@@ -10,7 +10,7 @@ import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { assignUserRoles, createUser, listRoles, listUsers, updateUser, RbacUser } from '@/lib/rbac-api';
+import { assignUserRoles, createUser, listRoles, listUsers, resetUserPassword, updateUser, RbacUser } from '@/lib/rbac-api';
 import { RoleKey } from '@university-erp/shared';
 import { cn } from '@/lib/utils';
 
@@ -33,6 +33,8 @@ export function UsersTab() {
   const [selected, setSelected] = useState<RbacUser | null>(null);
   const [draftRoles, setDraftRoles] = useState<string[]>([]);
   const [draftStatus, setDraftStatus] = useState('ACTIVE');
+  const [newPassword, setNewPassword] = useState('');
+  const [resetDone, setResetDone] = useState<string | null>(null);
 
   const [showCreate, setShowCreate] = useState(false);
   const [cFirstName, setCFirstName] = useState('');
@@ -54,7 +56,21 @@ export function UsersTab() {
     setSelected(u);
     setDraftRoles(u.roles);
     setDraftStatus(u.status);
+    setNewPassword('');
+    setResetDone(null);
   };
+
+  const generatePassword = () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+    const bytes = crypto.getRandomValues(new Uint32Array(12));
+    setNewPassword(Array.from(bytes, (b) => chars[b % chars.length]).join('') + '!7');
+    setResetDone(null);
+  };
+
+  const reset = useMutation({
+    mutationFn: () => resetUserPassword(selected!.id, newPassword),
+    onSuccess: () => setResetDone(newPassword),
+  });
 
   const save = useMutation({
     mutationFn: () => Promise.all([
@@ -283,6 +299,45 @@ export function UsersTab() {
                     );
                   })}
                 </div>
+              </div>
+
+              <div className="space-y-2 border-t pt-4">
+                <Label htmlFor="u-newpass">Reset password</Label>
+                <p className="text-xs text-muted-foreground">
+                  Sets a new password for this account. Tell the person the new password, they can change it after
+                  signing in.
+                </p>
+                <div className="flex gap-2">
+                  <Input
+                    id="u-newpass"
+                    type="text"
+                    autoComplete="off"
+                    placeholder="At least 8 characters"
+                    value={newPassword}
+                    onChange={(e) => {
+                      setNewPassword(e.target.value);
+                      setResetDone(null);
+                    }}
+                  />
+                  <Button type="button" variant="outline" onClick={generatePassword}>
+                    Generate
+                  </Button>
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={newPassword.length < 8 || reset.isPending}
+                  onClick={() => reset.mutate()}
+                >
+                  <KeyRound className="h-4 w-4" />
+                  {reset.isPending ? 'Resetting…' : 'Reset password'}
+                </Button>
+                {resetDone && (
+                  <p className="text-sm text-green-600">
+                    Password reset for {selected.email}. New password: <span className="font-mono">{resetDone}</span>
+                  </p>
+                )}
+                {reset.isError && <p className="text-sm text-destructive">{(reset.error as Error).message}</p>}
               </div>
 
               <div className="flex items-center gap-3 border-t pt-4">

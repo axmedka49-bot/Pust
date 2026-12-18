@@ -6,6 +6,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { SemesterEnrollmentService } from './semester-enrollment.service';
+import { ClearanceResult, ClearanceService } from '../finance/clearance.service';
 
 import { studentCurriculum } from './curriculum.util';
 import { creditedCourseIds, earnedCredits, publishedResults } from './results.util';
@@ -17,6 +18,7 @@ export class AcademicOperationsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly semesterEnrollments: SemesterEnrollmentService,
+    private readonly clearance: ClearanceService,
   ) {}
 
   // ------------------------------------------------------------- Registration
@@ -113,7 +115,10 @@ export class AcademicOperationsService {
   }
 
   // ------------------------------------------------------------ Graduation audit
-  private async auditStudent(student: { id: string; studentId: string; programId: string | null; user?: { firstName: string; lastName: string } }) {
+  private async auditStudent(
+    student: { id: string; studentId: string; programId: string | null; user?: { firstName: string; lastName: string } },
+    money: ClearanceResult,
+  ) {
     const program = student.programId
       ? await this.prisma.program.findUnique({
           where: { id: student.programId },
@@ -153,6 +158,10 @@ export class AcademicOperationsService {
       currentRegistrations: enrolled,
       requirements,
       eligible: requirementMet,
+      /** Money owed is a separate question from academic eligibility. */
+      financialClearance: money.status,
+      financialBalance: money.balance,
+      financiallyBlocked: money.blocked,
     };
   }
 
@@ -163,9 +172,10 @@ export class AcademicOperationsService {
       include: { user: true },
       orderBy: { studentId: 'asc' },
     });
+    const money = await this.clearance.evaluate(students.map((s) => s.id), 'GRADUATION');
     const audits = [];
     for (const s of students) {
-      audits.push(await this.auditStudent(s));
+      audits.push(await this.auditStudent(s, money.get(s.id)!));
     }
     const total = audits.length;
     const eligible = audits.filter((a) => a.eligible).length;
@@ -175,6 +185,6 @@ export class AcademicOperationsService {
   async auditStudentById(studentId: string) {
     const s = await this.prisma.studentProfile.findUnique({ where: { id: studentId }, include: { user: true } });
     if (!s) throw new NotFoundException('Student not found');
-    return this.auditStudent(s);
+    return this.auditStudent(s, await this.clearance.evaluateOne(s.id, 'GRADUATION'));
   }
 }

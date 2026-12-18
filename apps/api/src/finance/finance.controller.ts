@@ -19,21 +19,21 @@ import {
   BulkBillDto,
   CreateAwardDto,
   CreateDiscountDto,
-  CreateEmployeeDto,
   CreateExpenseDto,
   CreateFeeStructureDto,
   CreateInvoiceDto,
-  CreatePayrollRunDto,
   CreateScholarshipDto,
-  CreateTuitionDto,
-  PayrollItemDto,
+  ExpenseStatusDto,
   RecordPaymentDto,
+  SplitInvoiceDto,
+  RefundInvoiceDto,
+  UpdateFinanceSettingsDto,
+  ReversePaymentDto,
+  ApplyCreditDto,
+  RefundCreditDto,
   UpdateDiscountDto,
-  UpdateEmployeeDto,
   UpdateExpenseDto,
   UpdateFeeStructureDto,
-  UpdateInvoiceDto,
-  UpdatePayrollRunDto,
   UpdateScholarshipDto,
 } from './dto/finance.dto';
 
@@ -64,6 +64,9 @@ export class FinanceController {
     @Query('status') status?: string,
     @Query('feeType') feeType?: string,
     @Query('studentProfileId') studentProfileId?: string,
+    @Query('programId') programId?: string,
+    @Query('batchId') batchId?: string,
+    @Query('semesterId') semesterId?: string,
   ) {
     return this.finance.listInvoices({
       page: page ? Number(page) : undefined,
@@ -72,7 +75,17 @@ export class FinanceController {
       status,
       feeType,
       studentProfileId,
+      programId,
+      batchId,
+      semesterId,
     });
+  }
+
+  @Get('invoices/bulk-bill/preview')
+  @Permissions(Permission.MANAGE_FINANCE)
+  @ApiOperation({ summary: 'Students who would be billed for a semester, with amounts' })
+  previewBulkBill(@Query('semesterId') semesterId: string, @Query('programId') programId?: string, @Query('batchId') batchId?: string) {
+    return this.finance.previewBulkBill({ semesterId, programId, batchId });
   }
 
   @Post('invoices')
@@ -82,6 +95,16 @@ export class FinanceController {
     return this.finance.createInvoice(dto, actorId);
   }
 
+  @Get('invoices/:id/pdf')
+  @Permissions(Permission.MANAGE_FINANCE)
+  @ApiOperation({ summary: 'Invoice as a PDF (for preview, print and download)' })
+  async invoicePdf(@Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
+    const buffer = await this.finance.generateInvoiceBuffer(id);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="invoice-${id.slice(-6)}.pdf"`);
+    res.send(buffer);
+  }
+
   @Get('invoices/:id')
   @Permissions(Permission.MANAGE_FINANCE)
   @ApiOperation({ summary: 'Get invoice detail with payments' })
@@ -89,19 +112,8 @@ export class FinanceController {
     return this.finance.getInvoice(id);
   }
 
-  @Patch('invoices/:id')
-  @Permissions(Permission.MANAGE_FINANCE)
-  @ApiOperation({ summary: 'Update an invoice (not paid/cancelled)' })
-  updateInvoice(
-    @Param('id') id: string,
-    @Body() dto: UpdateInvoiceDto,
-    @CurrentUser('id') actorId: string,
-  ) {
-    return this.finance.updateInvoice(id, dto, actorId);
-  }
-
   @Post('invoices/:id/payments')
-  @Permissions(Permission.MANAGE_FINANCE)
+  @Permissions(Permission.RECORD_PAYMENTS)
   @ApiOperation({ summary: 'Record a payment against an invoice' })
   recordPayment(
     @Param('id') id: string,
@@ -109,6 +121,42 @@ export class FinanceController {
     @CurrentUser('id') actorId: string,
   ) {
     return this.finance.recordPayment(id, dto, actorId);
+  }
+
+  @Post('invoices/:id/apply-credit')
+  @Permissions(Permission.RECORD_PAYMENTS)
+  @ApiOperation({ summary: "Pay an invoice from the student's credit" })
+  applyCredit(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ApplyCreditDto, @CurrentUser('id') actorId: string) {
+    return this.finance.applyCredit(id, dto, actorId);
+  }
+
+  @Post('payments/:paymentId/reverse')
+  @Permissions(Permission.REVERSE_PAYMENTS)
+  @ApiOperation({ summary: 'Reverse a payment (the original is kept; a negative payment is added)' })
+  reversePayment(
+    @Param('paymentId', ParseUUIDPipe) paymentId: string,
+    @Body() dto: ReversePaymentDto,
+    @CurrentUser('id') actorId: string,
+  ) {
+    return this.finance.reversePayment(paymentId, dto, actorId);
+  }
+
+  @Get('students/:studentProfileId/credit')
+  @Permissions(Permission.MANAGE_FINANCE)
+  @ApiOperation({ summary: "A student's credit balance and its history" })
+  credit(@Param('studentProfileId', ParseUUIDPipe) studentProfileId: string) {
+    return this.finance.getCredit(studentProfileId);
+  }
+
+  @Post('students/:studentProfileId/credit/refund')
+  @Permissions(Permission.REVERSE_PAYMENTS)
+  @ApiOperation({ summary: "Pay a student's credit back" })
+  refundCredit(
+    @Param('studentProfileId', ParseUUIDPipe) studentProfileId: string,
+    @Body() dto: RefundCreditDto,
+    @CurrentUser('id') actorId: string,
+  ) {
+    return this.finance.refundCredit(studentProfileId, dto, actorId);
   }
 
   @Get('payments')
@@ -119,12 +167,18 @@ export class FinanceController {
     @Query('limit') limit?: string,
     @Query('method') method?: string,
     @Query('search') search?: string,
+    @Query('programId') programId?: string,
+    @Query('batchId') batchId?: string,
+    @Query('semesterId') semesterId?: string,
   ) {
     return this.finance.listPayments({
       page: page ? Number(page) : undefined,
       limit: limit ? Number(limit) : undefined,
       method,
       search,
+      programId,
+      batchId,
+      semesterId,
     });
   }
 
@@ -141,8 +195,43 @@ export class FinanceController {
     res.send(buffer);
   }
 
-  @Post('invoices/:id/cancel')
+  @Post('invoices/:id/installments')
   @Permissions(Permission.MANAGE_FINANCE)
+  @ApiOperation({ summary: 'Split an unpaid invoice into installments (or back to one payment)' })
+  setInstallments(@Param('id', ParseUUIDPipe) id: string, @Body() dto: SplitInvoiceDto, @CurrentUser('id') actorId: string) {
+    return this.finance.setInstallments(id, dto, actorId);
+  }
+
+  @Post('invoices/:id/refund')
+  @Permissions(Permission.REVERSE_PAYMENTS)
+  @ApiOperation({ summary: 'Cancel a paid invoice and return part of the payment as student credit' })
+  refundInvoice(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RefundInvoiceDto, @CurrentUser('id') actorId: string) {
+    return this.finance.refundInvoice(id, dto, actorId);
+  }
+
+  @Get('withdrawals')
+  @Permissions(Permission.MANAGE_FINANCE)
+  @ApiOperation({ summary: 'Paid invoices of students who withdrew from the semester' })
+  withdrawals() {
+    return this.finance.withdrawalReview();
+  }
+
+  @Get('settings')
+  @Permissions(Permission.MANAGE_FINANCE)
+  @ApiOperation({ summary: 'How billing reacts to registration, withdrawal and program change' })
+  settings() {
+    return this.finance.settings();
+  }
+
+  @Patch('settings')
+  @Permissions(Permission.MANAGE_FINANCE)
+  @ApiOperation({ summary: 'Change the billing settings' })
+  updateSettings(@Body() dto: UpdateFinanceSettingsDto, @CurrentUser('id') actorId: string) {
+    return this.finance.updateSettings(dto, actorId);
+  }
+
+  @Post('invoices/:id/cancel')
+  @Permissions(Permission.RECORD_PAYMENTS)
   @ApiOperation({ summary: 'Cancel an invoice (not paid)' })
   cancelInvoice(@Param('id') id: string, @CurrentUser('id') actorId: string) {
     return this.finance.cancelInvoice(id, actorId);
@@ -179,35 +268,9 @@ export class FinanceController {
     return this.finance.updateFeeStructure(id, dto, actorId);
   }
 
-  // ------------------------------------------------------------------ Tuition
+  // -------------------------------------------------------------- Bulk billing
 
-  @Get('tuitions')
-  @Permissions(Permission.MANAGE_FINANCE)
-  @ApiOperation({ summary: 'List student tuition charges' })
-  listTuitions(
-    @Query('page') page?: string,
-    @Query('limit') limit?: string,
-    @Query('search') search?: string,
-    @Query('status') status?: string,
-    @Query('semesterId') semesterId?: string,
-  ) {
-    return this.finance.listTuitions({
-      page: page ? Number(page) : undefined,
-      limit: limit ? Number(limit) : undefined,
-      search,
-      status,
-      semesterId,
-    });
-  }
-
-  @Post('tuitions')
-  @Permissions(Permission.MANAGE_FINANCE)
-  @ApiOperation({ summary: 'Bill a student for tuition (discounts/scholarships applied)' })
-  createTuition(@Body() dto: CreateTuitionDto, @CurrentUser('id') actorId: string) {
-    return this.finance.createTuition(dto, actorId);
-  }
-
-  @Post('tuitions/bulk-bill')
+  @Post('invoices/bulk-bill')
   @Permissions(Permission.MANAGE_FINANCE)
   @ApiOperation({ summary: 'Bulk bill all enrolled students for a semester using active fee structures' })
   bulkBillSemester(@Body() dto: BulkBillDto, @CurrentUser('id') actorId: string) {
@@ -325,104 +388,25 @@ export class FinanceController {
 
   @Patch('expenses/:id')
   @Permissions(Permission.MANAGE_FINANCE)
-  @ApiOperation({ summary: 'Update an expense (status, amount, etc.)' })
+  @ApiOperation({ summary: 'Update an expense (not its status)' })
   updateExpense(
     @Param('id') id: string,
     @Body() dto: UpdateExpenseDto,
     @CurrentUser('id') actorId: string,
   ) {
-    return this.finance.updateExpense(id, dto, actorId);
+    // Changing the status is a separate permission (see the route below).
+    return this.finance.updateExpense(id, { ...dto, status: undefined }, actorId);
   }
 
-  // ------------------------------------------------------------------ Payroll
-
-  @Get('employees')
-  @Permissions(Permission.MANAGE_FINANCE)
-  @ApiOperation({ summary: 'List payroll employees' })
-  listEmployees(@Query('search') search?: string, @Query('active') active?: string) {
-    return this.finance.listEmployees({ search, active });
-  }
-
-  @Post('employees')
-  @Permissions(Permission.MANAGE_FINANCE)
-  @ApiOperation({ summary: 'Add an employee for payroll' })
-  createEmployee(@Body() dto: CreateEmployeeDto, @CurrentUser('id') actorId: string) {
-    return this.finance.createEmployee(dto, actorId);
-  }
-
-  @Patch('employees/:id')
-  @Permissions(Permission.MANAGE_FINANCE)
-  @ApiOperation({ summary: 'Update an employee' })
-  updateEmployee(
+  @Post('expenses/:id/status')
+  @Permissions(Permission.APPROVE_EXPENSES)
+  @ApiOperation({ summary: 'Approve, pay or reject an expense' })
+  setExpenseStatus(
     @Param('id') id: string,
-    @Body() dto: UpdateEmployeeDto,
+    @Body() dto: ExpenseStatusDto,
     @CurrentUser('id') actorId: string,
   ) {
-    return this.finance.updateEmployee(id, dto, actorId);
-  }
-
-  @Get('payroll')
-  @Permissions(Permission.MANAGE_FINANCE)
-  @ApiOperation({ summary: 'List payroll runs' })
-  listPayrollRuns() {
-    return this.finance.listPayrollRuns();
-  }
-
-  @Post('payroll')
-  @Permissions(Permission.MANAGE_FINANCE)
-  @ApiOperation({ summary: 'Create a payroll run for all active employees' })
-  createPayrollRun(@Body() dto: CreatePayrollRunDto, @CurrentUser('id') actorId: string) {
-    return this.finance.createPayrollRun(dto, actorId);
-  }
-
-  @Get('payroll/:id')
-  @Permissions(Permission.MANAGE_FINANCE)
-  @ApiOperation({ summary: 'Get a payroll run with its items' })
-  getPayrollRun(@Param('id') id: string) {
-    return this.finance.getPayrollRun(id);
-  }
-
-  @Patch('payroll/:id')
-  @Permissions(Permission.MANAGE_FINANCE)
-  @ApiOperation({ summary: 'Update a payroll run (title/period/status)' })
-  updatePayrollRun(
-    @Param('id') id: string,
-    @Body() dto: UpdatePayrollRunDto,
-    @CurrentUser('id') actorId: string,
-  ) {
-    return this.finance.updatePayrollRun(id, dto, actorId);
-  }
-
-  @Post('payroll/:id/process')
-  @Permissions(Permission.MANAGE_FINANCE)
-  @ApiOperation({ summary: 'Process a draft payroll run (compute totals)' })
-  processPayrollRun(@Param('id') id: string, @CurrentUser('id') actorId: string) {
-    return this.finance.processPayrollRun(id, actorId);
-  }
-
-  @Post('payroll/:id/pay')
-  @Permissions(Permission.MANAGE_FINANCE)
-  @ApiOperation({ summary: 'Mark a processed payroll run as paid' })
-  payPayrollRun(@Param('id') id: string, @CurrentUser('id') actorId: string) {
-    return this.finance.payPayrollRun(id, actorId);
-  }
-
-  @Post('payroll/:id/cancel')
-  @Permissions(Permission.MANAGE_FINANCE)
-  @ApiOperation({ summary: 'Cancel a payroll run' })
-  cancelPayrollRun(@Param('id') id: string, @CurrentUser('id') actorId: string) {
-    return this.finance.cancelPayrollRun(id, actorId);
-  }
-
-  @Patch('payroll/:id/items/:itemId')
-  @Permissions(Permission.MANAGE_FINANCE)
-  @ApiOperation({ summary: 'Adjust a payroll item (basic/allowances/deductions)' })
-  updatePayrollItem(
-    @Param('id') id: string,
-    @Param('itemId') itemId: string,
-    @Body() dto: PayrollItemDto,
-  ) {
-    return this.finance.updatePayrollItem(id, itemId, dto);
+    return this.finance.updateExpense(id, { status: dto.status }, actorId);
   }
 
   // ----------------------------------------------------------------- Reports

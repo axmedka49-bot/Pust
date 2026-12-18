@@ -7,6 +7,7 @@ import { graduationCandidates, listGraduated, graduateStudent } from '@/lib/regi
 import { assetList } from '@/lib/academics';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { ClearanceBadge } from '@/components/finance/clearance-badge';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
@@ -42,9 +43,10 @@ export default function GraduationPage() {
 
 function CandidatesTab() {
   const [programId, setProgramId] = useState('');
-  const [selected, setSelected] = useState<{ id: string; name: string; degree?: string } | null>(null);
+  const [selected, setSelected] = useState<{ id: string; name: string; degree?: string; blocked?: boolean; balance?: number } | null>(null);
   const [degree, setDegree] = useState('Bachelor of Science');
   const [classification, setClassification] = useState('');
+  const [feeReason, setFeeReason] = useState('');
 
   const programs = useQuery({ queryKey: ['academics-refs-programs'], queryFn: () => assetList('programs') });
   const { data, isLoading, isError, refetch } = useQuery({
@@ -53,9 +55,10 @@ function CandidatesTab() {
   });
 
   const confirm = useMutation({
-    mutationFn: () => graduateStudent(selected!.id, { degree, classification: classification || undefined }),
+    mutationFn: () => graduateStudent(selected!.id, { degree, classification: classification || undefined, clearanceOverrideReason: selected!.blocked ? feeReason : undefined }),
     onSuccess: () => {
       setSelected(null);
+      setFeeReason('');
       refetch();
     },
   });
@@ -91,6 +94,7 @@ function CandidatesTab() {
               <TableHead>Student</TableHead>
               <TableHead>Program</TableHead>
               <TableHead>Progress</TableHead>
+              <TableHead>Fees</TableHead>
               <TableHead>Eligible</TableHead>
               <TableHead className="w-28">Action</TableHead>
             </TableRow>
@@ -112,6 +116,10 @@ function CandidatesTab() {
                   )}
                 </TableCell>
                 <TableCell>
+                  {a.financialClearance ? <ClearanceBadge status={a.financialClearance} /> : '—'}
+                  {a.financiallyBlocked ? <div className="text-xs text-destructive">{(a.financialBalance ?? 0).toFixed(2)} owed</div> : null}
+                </TableCell>
+                <TableCell>
                   {a.eligible ? (
                     <Badge className="gap-1">
                       <CheckCircle2 className="h-3 w-3" /> Eligible
@@ -124,7 +132,7 @@ function CandidatesTab() {
                 </TableCell>
                 <TableCell>
                   {a.eligible ? (
-                    <Button variant="outline" size="sm" onClick={() => setSelected({ id: a.id, name: a.name, degree: a.program ?? undefined })}>
+                    <Button variant="outline" size="sm" onClick={() => setSelected({ id: a.id, name: a.name, degree: a.program ?? undefined, blocked: a.financiallyBlocked, balance: a.financialBalance })}>
                       <UserCheck className="h-4 w-4" /> Confirm
                     </Button>
                   ) : null}
@@ -146,6 +154,12 @@ function CandidatesTab() {
             </CardDescription>
           </CardHeader>
           <CardContent>
+            {selected.blocked ? (
+              <div className="mb-4 space-y-1.5 rounded-md border border-amber-300 bg-amber-50 p-3">
+                <p className="text-sm text-amber-900">This student has not cleared fees ({(selected.balance ?? 0).toFixed(2)} owed). Give a reason to graduate them anyway; it is recorded.</p>
+                <Input placeholder="Reason for graduating with a balance" value={feeReason} onChange={(e) => setFeeReason(e.target.value)} />
+              </div>
+            ) : null}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div className="space-y-1.5">
                 <Label>Degree</Label>
@@ -156,7 +170,7 @@ function CandidatesTab() {
                 <Input placeholder="e.g. First Class Honours" value={classification} onChange={(e) => setClassification(e.target.value)} />
               </div>
               <div className="flex items-end gap-2">
-                <Button onClick={() => confirm.mutate()} disabled={confirm.isPending}>
+                <Button onClick={() => confirm.mutate()} disabled={confirm.isPending || (selected.blocked && feeReason.trim().length < 3)}>
                   {confirm.isPending ? 'Confirming…' : 'Confirm graduation'}
                 </Button>
                 <Button variant="ghost" onClick={() => setSelected(null)}>

@@ -3,10 +3,12 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Plus, Receipt, X } from 'lucide-react';
+import { Permission } from '@university-erp/shared';
+import { useAuth } from '@/lib/auth-context';
 import {
   createExpense,
   listExpenses,
-  updateExpense,
+  setExpenseStatus,
   type Expense,
   type ExpenseCategory,
   type ExpenseStatus,
@@ -14,6 +16,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Pager, useServerPaging } from './pager';
 import { StatusBadge, CardShell, TableShell, TitleCase, fmt, selectCls } from './shared';
 import { TableRow, TableCell } from '@/components/ui/table';
 
@@ -30,9 +33,10 @@ export function ExpensesTab() {
   const [reference, setReference] = useState('');
   const [cat, setCat] = useState<ExpenseCategory>('OTHER');
 
+  const paging = useServerPaging('expenses', [category, status]);
   const list = useQuery({
-    queryKey: ['finance-expenses', category, status],
-    queryFn: () => listExpenses({ category: category || undefined, status: status || undefined, limit: 100 }),
+    queryKey: ['finance-expenses', category, status, paging.page, paging.pageSize],
+    queryFn: () => listExpenses({ category: category || undefined, status: status || undefined, page: paging.page, limit: paging.pageSize }),
   });
 
   const invalidate = () => qc.invalidateQueries({ queryKey: ['finance-expenses'] });
@@ -55,8 +59,9 @@ export function ExpensesTab() {
     },
   });
 
+  const canApprove = (useAuth().user?.permissions ?? []).includes(Permission.APPROVE_EXPENSES);
   const setStatusAction = useMutation({
-    mutationFn: ({ id, st }: { id: string; st: ExpenseStatus }) => updateExpense(id, { status: st }),
+    mutationFn: ({ id, st }: { id: string; st: ExpenseStatus }) => setExpenseStatus(id, st),
     onSuccess: invalidate,
   });
 
@@ -129,17 +134,18 @@ export function ExpensesTab() {
                 <TableCell><StatusBadge status={e.status} /></TableCell>
                 <TableCell>
                   <div className="flex items-center gap-1">
-                    {e.status === 'DRAFT' && (
+                    {!canApprove ? <span className="text-xs text-muted-foreground">—</span> : null}
+                    {canApprove && e.status === 'DRAFT' && (
                       <Button variant="outline" size="sm" onClick={() => setStatusAction.mutate({ id: e.id, st: 'APPROVED' })}>
                         <Check className="h-4 w-4" /> Approve
                       </Button>
                     )}
-                    {e.status === 'APPROVED' && (
+                    {canApprove && e.status === 'APPROVED' && (
                       <Button variant="outline" size="sm" onClick={() => setStatusAction.mutate({ id: e.id, st: 'PAID' })}>
                         <Check className="h-4 w-4" /> Mark paid
                       </Button>
                     )}
-                    {(e.status === 'DRAFT' || e.status === 'APPROVED') && (
+                    {canApprove && (e.status === 'DRAFT' || e.status === 'APPROVED') && (
                       <Button variant="ghost" size="sm" onClick={() => setStatusAction.mutate({ id: e.id, st: 'REJECTED' })}>
                         <X className="h-4 w-4 text-destructive" />
                       </Button>
@@ -150,6 +156,7 @@ export function ExpensesTab() {
             ))}
           </TableShell>
         </div>
+        <Pager {...paging.pagerProps(list.data?.meta.total ?? 0)} />
       </CardShell>
     </div>
   );

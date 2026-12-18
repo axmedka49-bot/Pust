@@ -222,6 +222,7 @@ export interface ProgramLite {
 
 export interface GradeEntrySession {
   exam: ExamRow & { status: string };
+  semester?: { id: string; name: string; code: string };
   course: { id: string; code: string; title: string };
   program: { id: string; code: string; name: string };
   roster: ExamRosterRow[];

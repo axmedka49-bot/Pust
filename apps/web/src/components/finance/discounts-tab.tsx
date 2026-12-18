@@ -7,6 +7,7 @@ import { createDiscount, listDiscounts, updateDiscount, type Discount } from '@/
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Pager, usePaged } from './pager';
 import { StatusBadge, CardShell, TableShell, TitleCase, fmt, selectCls } from './shared';
 import { TableRow, TableCell } from '@/components/ui/table';
 
@@ -20,6 +21,7 @@ export function DiscountsTab() {
   const [applyTo, setApplyTo] = useState('ALL');
 
   const list = useQuery({ queryKey: ['finance-discounts'], queryFn: () => listDiscounts() });
+  const { rows: discountRows, pager } = usePaged(list.data ?? [], 'discounts');
   const invalidate = () => qc.invalidateQueries({ queryKey: ['finance-discounts'] });
 
   const create = useMutation({
@@ -83,7 +85,7 @@ export function DiscountsTab() {
       <CardShell title="Discounts" icon={<BadgePercent className="h-5 w-5" />}>
         <div className="overflow-x-auto">
           <TableShell loading={list.isLoading} error={list.error as Error} headers={['Code', 'Name', 'Type', 'Value', 'Scope', 'Status', '']}>
-            {(list.data ?? []).map((d: Discount) => (
+            {discountRows.map((d: Discount) => (
               <TableRow key={d.id}>
                 <TableCell className="font-mono text-sm">{d.code}</TableCell>
                 <TableCell>
@@ -103,6 +105,7 @@ export function DiscountsTab() {
             ))}
           </TableShell>
         </div>
+        <Pager {...pager} />
       </CardShell>
     </div>
   );

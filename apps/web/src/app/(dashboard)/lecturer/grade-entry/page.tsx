@@ -308,7 +308,7 @@ export default function GradeEntryPage() {
       {session.data && (
         <p className="text-xs text-muted-foreground">
           <Badge variant="outline" className="mr-1">{session.data.exam.status}</Badge>
-          Marks are saved against the auto-created exam “{session.data.exam.title}”. If the exam was created just now it will appear
+          {session.data.semester ? `Semester: ${session.data.semester.name}. ` : ''}Marks are saved against the auto-created exam “{session.data.exam.title}”. If the exam was created just now it will appear
           under Examinations as a draft.
         </p>
       )}

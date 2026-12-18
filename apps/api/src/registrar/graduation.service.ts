@@ -4,6 +4,7 @@ import { StudentStatus } from '@prisma/client';
 import { AcademicOperationsService } from '../academics/academic-operations.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { ClearanceService } from '../finance/clearance.service';
 import { GraduateStudentDto } from './dto/registrar.dto';
 
 @Injectable()
@@ -12,6 +13,7 @@ export class GraduationService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly ops: AcademicOperationsService,
+    private readonly clearance: ClearanceService,
   ) {}
 
   /** Eligibility audit across students (reuses the graduation-audit engine). */
@@ -32,6 +34,8 @@ export class GraduationService {
   async graduate(studentProfileId: string, dto: GraduateStudentDto, actorId?: string) {
     const profile = await this.prisma.studentProfile.findUnique({ where: { id: studentProfileId } });
     if (!profile) throw new NotFoundException('Student profile not found');
+    // Money owed stops a graduation unless someone with the authority writes down why it goes ahead.
+    const money = await this.clearance.ensure(studentProfileId, 'GRADUATION', dto.clearanceOverrideReason);
 
     const graduation = await this.prisma.studentGraduation.upsert({
       where: { studentProfileId },
@@ -64,7 +68,7 @@ export class GraduationService {
       action: 'registrar.graduate',
       entityType: 'StudentProfile',
       entityId: studentProfileId,
-      meta: { degree: dto.degree },
+      meta: { degree: dto.degree, financialClearance: money.status, clearanceOverrideReason: money.blocked ? dto.clearanceOverrideReason : undefined },
     });
     return graduation;
   }

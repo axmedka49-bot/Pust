@@ -962,7 +962,7 @@ async function seedFinance(marie: UserWithId, alice: UserWithId, bob: UserWithId
     create: { studentProfileId: aliceProfile.id, scholarshipId: 'sch-merit', amount: 1000, status: ScholarshipStatus.ACTIVE },
   });
 
-  // Tuition charges (with discounts / scholarships) + linked invoices
+  // Billed fees (with discounts / scholarships)
   const bobProfile = await prisma.studentProfile.findUniqueOrThrow({ where: { userId: bob.id } });
   const tuitionDefs = [
     {
@@ -1000,44 +1000,31 @@ async function seedFinance(marie: UserWithId, alice: UserWithId, bob: UserWithId
     },
   ];
   for (const t of tuitionDefs) {
-    const existing = await prisma.tuition.findUnique({ where: { id: t.id } });
-    const netAmount = Math.max(0, t.amount - t.discountAmount - t.scholarshipAmount);
+    const amount = Math.max(0, t.amount - t.discountAmount - t.scholarshipAmount);
+    const data = {
+      studentProfileId: t.profileId,
+      semesterId: semester?.id,
+      feeType: FeeType.TUITION,
+      item: t.item,
+      amount,
+      discountAmount: t.discountAmount,
+      scholarshipAmount: t.scholarshipAmount,
+      paidAmount: t.paidAmount,
+      dueDate: t.dueDate,
+      status: t.status,
+    };
+    const existing = await prisma.invoice.findUnique({ where: { id: t.id } });
     if (existing) {
-      await prisma.tuition.update({
-        where: { id: t.id },
-        data: { netAmount, paidAmount: t.paidAmount, status: t.status, dueDate: t.dueDate },
-      });
+      await prisma.invoice.update({ where: { id: t.id }, data });
       continue;
     }
-    const tuition = await prisma.tuition.create({
+    await prisma.invoice.create({
       data: {
         id: t.id,
-        studentProfileId: t.profileId,
-        semesterId: semester?.id,
-        item: t.item,
-        amount: t.amount,
-        discountAmount: t.discountAmount,
-        scholarshipAmount: t.scholarshipAmount,
-        netAmount,
-        paidAmount: t.paidAmount,
-        status: t.status,
-        dueDate: t.dueDate,
-      },
-    });
-    const invoice = await prisma.invoice.create({
-      data: {
-        studentProfileId: t.profileId,
-        semesterId: semester?.id,
-        feeType: FeeType.TUITION,
-        item: t.item,
-        amount: netAmount,
-        paidAmount: t.paidAmount,
-        dueDate: t.dueDate,
-        status: t.status,
+        ...data,
         payments: t.paidAmount > 0 ? { create: { amount: t.paidAmount, method: PaymentMethod.MOBILE_MONEY } } : undefined,
       },
     });
-    await prisma.tuition.update({ where: { id: tuition.id }, data: { invoiceId: invoice.id } });
   }
 
   // Employees (linked to staff user accounts)
@@ -1089,7 +1076,7 @@ async function seedFinance(marie: UserWithId, alice: UserWithId, bob: UserWithId
     await prisma.expense.upsert({ where: { id }, update: rest, create: { id, ...rest } });
   }
 
-  console.log('Finance: fee structures, discounts, scholarships, awards, tuitions, employees, payroll, expenses');
+  console.log('Finance: fee structures, discounts, scholarships, awards, billed invoices, employees, payroll, expenses');
 }
 
 async function seedHr(marie: UserWithId, alice: UserWithId, bob: UserWithId) {

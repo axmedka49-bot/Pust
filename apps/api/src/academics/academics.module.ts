@@ -8,6 +8,7 @@ import { SemesterTransitionsService } from './semester-transitions.service';
 import { SemesterEnrollmentController } from './semester-enrollment.controller';
 import { SemesterEnrollmentService } from './semester-enrollment.service';
 import { MovementsController } from './movements.controller';
+import { FinanceModule } from '../finance/finance.module';
 import { MovementsService } from './movements.service';
 import { OverviewController } from './overview.controller';
 import { OverviewService } from './overview.service';
@@ -45,7 +46,7 @@ const ENTITY_PATHS = [
 const ENTITY_CONTROLLERS = buildEntityControllers(ENTITY_PATHS);
 
 @Module({
-  imports: [AuditModule],
+  imports: [AuditModule, FinanceModule],
   controllers: [
     ...ENTITY_CONTROLLERS,
     RegistrationController,
@@ -63,6 +64,6 @@ const ENTITY_CONTROLLERS = buildEntityControllers(ENTITY_PATHS);
     CarryoverController,
   ],
   providers: [AcademicsService, AcademicOperationsService, SemesterTransitionsService, SemesterEnrollmentService, MovementsService, OverviewService, CalendarService, BatchesService, CurriculumService, SemesterRegistrationService, ProgressionService, CarryoverService],
-  exports: [AcademicOperationsService, SemesterEnrollmentService],
+  exports: [AcademicOperationsService, SemesterEnrollmentService, MovementsService],
 })
 export class AcademicsModule {}

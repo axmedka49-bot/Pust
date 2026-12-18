@@ -1,5 +1,6 @@
 'use client';
 
+import { currencySymbol } from '@/lib/currency';
 import { Download, FileSpreadsheet, FileText } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
@@ -8,7 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { downloadReport, ReportFormat, ReportKind } from '@/lib/reports-api';
 import { useState } from 'react';
 
-export const fmt = (n: number) => `$${n.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+export const fmt = (n: number) => `${currencySymbol()}${n.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
 
 export const num = (n: number) => n.toLocaleString();
 

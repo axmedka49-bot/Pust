@@ -153,19 +153,33 @@ function academicItems(can: (p: PermissionKey) => boolean): NavItem[] {
 export function buildNavigation({ roles, permissions }: NavOptions): NavSection[] {
   const can = (p: PermissionKey) => permissions.includes(p);
   const has = (...keys: RoleKey[]) => keys.some((r) => roles.includes(r));
-  const isStudent = has(RoleKey.STUDENT);
+  // Staff who also hold the Student role see the staff menu only, not the student portal.
+  const isStudent = has(RoleKey.STUDENT) && !has(RoleKey.SUPER_ADMIN, RoleKey.INSTITUTION_ADMIN);
   const isLecturer = has(RoleKey.LECTURER);
   const sections: NavSection[] = [];
   const add = (label: string, items: NavItem[]) => items.length && sections.push({ label, items });
   const when = (condition: boolean, item: NavItem) => (condition ? [item] : []);
 
+  // Administrators start from the Academic Dashboard (first item of the Academic section),
+  // so the generic dashboard is only listed for the other office roles.
+  const isAdmin = has(RoleKey.SUPER_ADMIN, RoleKey.INSTITUTION_ADMIN);
   add('Overview', [
-    ...when(!isStudent && !isLecturer, { title: 'Dashboard', href: '/dashboard', icon: LayoutDashboard }),
+    ...when(!isStudent && !isLecturer && !isAdmin, { title: 'Dashboard', href: '/dashboard', icon: LayoutDashboard }),
   ]);
   add('Academic', academicItems(can));
+  // A lecturer works from the Lecturer section below, even if the role was given extra
+  // student-record permissions. Staff who also hold an office role keep these entries.
+  const teachingOnly = isLecturer && !has(
+    RoleKey.SUPER_ADMIN,
+    RoleKey.INSTITUTION_ADMIN,
+    RoleKey.REGISTRAR,
+    RoleKey.FACULTY_DEAN,
+    RoleKey.DEPARTMENT_HEAD,
+    RoleKey.EXAMINATION_OFFICER,
+  );
   add('Students & registry', [
-    ...when(can(Permission.MANAGE_STUDENT_RECORDS), { title: 'Students', href: '/students', icon: GraduationCap }),
-    ...when(can(Permission.MANAGE_ADMISSIONS), { title: 'Registrar', href: '/registrar', icon: FileBadge }),
+    ...when(!teachingOnly && can(Permission.MANAGE_STUDENT_RECORDS), { title: 'Students', href: '/students', icon: GraduationCap }),
+    ...when(!teachingOnly && can(Permission.MANAGE_ADMISSIONS), { title: 'Registrar', href: '/registrar', icon: FileBadge }),
   ]);
   add('Operations', [
     ...when(can(Permission.MANAGE_FINANCE), { title: 'Finance', href: '/finance', icon: Wallet }),
@@ -186,7 +200,7 @@ export function buildNavigation({ roles, permissions }: NavOptions): NavSection[
     ...when(can(Permission.MANAGE_ROLES), { title: 'Roles & Permissions', href: '/admin/permissions', icon: ShieldCheck }),
     ...when(can(Permission.MANAGE_CAMPUSES), { title: 'Campuses', href: '/admin/campuses', icon: Building2 }),
     ...when(can(Permission.VIEW_AUDIT_LOGS), { title: 'Audit Logs', href: '/admin/audit', icon: FileText }),
-    ...when(has(RoleKey.SUPER_ADMIN, RoleKey.INSTITUTION_ADMIN), { title: 'Settings', href: '/settings', icon: Settings }),
+    ...when(can(Permission.MANAGE_SYSTEM_SETTINGS), { title: 'Settings', href: '/settings', icon: Settings }),
   ]);
 
   if (isLecturer) {

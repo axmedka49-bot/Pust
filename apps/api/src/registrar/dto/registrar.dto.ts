@@ -258,6 +258,11 @@ export class UpdateApplicationDto {
 export class ApproveApplicationDto {
   @ApiPropertyOptional()
   @IsOptional()
+  @IsUUID()
+  batchId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsString()
   intakeYear?: string;
 
@@ -274,22 +279,12 @@ export class RejectApplicationDto {
   reason?: string;
 }
 
-export class EnrollStudentDto {
-  @ApiProperty({ description: 'Student profile ID' })
-  @IsUUID()
-  studentProfileId: string;
-
-  @ApiProperty()
-  @IsUUID()
-  courseId: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsUUID()
-  semesterId?: string;
-}
-
 export class GraduateStudentDto {
+  @ApiPropertyOptional({ description: 'Why the graduation goes ahead although the student is not financially cleared' })
+  @IsOptional()
+  @IsString()
+  clearanceOverrideReason?: string;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
@@ -317,6 +312,11 @@ export class GraduateStudentDto {
 }
 
 export class RegisterStudentDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  batchId?: string;
+
   @ApiProperty()
   @IsString()
   firstName: string;

@@ -3,6 +3,8 @@
 import dynamic from 'next/dynamic';
 import { motion } from 'framer-motion';
 import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { homeForRole } from '@/lib/home';
 import { useAuth } from '@/lib/auth-context';
 import { RoleKey } from '@university-erp/shared';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -27,17 +29,25 @@ function roleDashboard(roles: RoleKey[]): 'executive' | 'registrar' | 'finance' 
 const SUBTITLES: Record<string, string> = {
   executive: 'Institution-wide performance at a glance.',
   registrar: 'Admissions, enrolment and academic performance.',
-  finance: 'Billing, collections and outstanding receivables.',
+  finance: 'Invoices, collections and what students still owe.',
   hr: 'Workforce, leave and performance at a glance.',
   dean: 'Students and results in your faculty or department.',
 };
 
 export default function DashboardPage() {
   const { user, isLoading } = useAuth();
+  const router = useRouter();
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
-  if (!mounted || isLoading) {
+  // This page is for administrators; everyone else belongs on their own home page.
+  const home = user ? homeForRole(user.roles) : '/';
+  const misplaced = mounted && !isLoading && home !== '/dashboard';
+  useEffect(() => {
+    if (misplaced) router.replace(home);
+  }, [misplaced, home, router]);
+
+  if (!mounted || isLoading || misplaced) {
     return (
       <div className="space-y-6">
         <Skeleton className="h-10 w-64" />

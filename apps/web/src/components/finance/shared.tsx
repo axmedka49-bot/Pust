@@ -1,12 +1,13 @@
 'use client';
 
+import { currencySymbol } from '@/lib/currency';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import type { ReactNode } from 'react';
 
-export const fmt = (n: number) => `$${n.toFixed(2)}`;
+export const fmt = (n: number) => `${currencySymbol()}${n.toFixed(2)}`;
 
 const STATUS_VARIANTS: Record<string, 'default' | 'secondary' | 'destructive' | 'outline'> = {
   PAID: 'default',
@@ -43,12 +44,15 @@ export function CardShell({
   description,
   icon,
   action,
+  filters,
   children,
 }: {
   title: string;
   description?: string;
   icon?: ReactNode;
   action?: ReactNode;
+  /** One row of filters under the title. */
+  filters?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -61,7 +65,10 @@ export function CardShell({
         </CardTitle>
         {description ? <CardDescription>{description}</CardDescription> : null}
       </CardHeader>
-      <CardContent>{children}</CardContent>
+      <CardContent>
+        {filters ? <div className="mb-4 flex flex-wrap items-center gap-2 [&>select]:w-auto [&>select]:min-w-0">{filters}</div> : null}
+        {children}
+      </CardContent>
     </Card>
   );
 }

@@ -1,3 +1,4 @@
+import { loadBrand, pdfLetterhead } from '../settings/document-brand';
 import { NotFoundException } from '@nestjs/common';
 import { Response } from 'express';
 import PDFDocument from 'pdfkit';
@@ -80,6 +81,7 @@ export async function transcriptData(prisma: PrismaService, studentProfileId: st
 
 export async function transcriptPdf(prisma: PrismaService, studentProfileId: string): Promise<Buffer> {
   const data = await transcriptData(prisma, studentProfileId);
+  const brand = await loadBrand(prisma);
   return new Promise<Buffer>((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', margin: LEFT });
     const chunks: Buffer[] = [];
@@ -87,6 +89,7 @@ export async function transcriptPdf(prisma: PrismaService, studentProfileId: str
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
 
+    pdfLetterhead(doc, brand);
     doc.fontSize(16).fillColor('#1e3a8a').text('Academic transcript', { align: 'center' });
     if (data.campus) doc.fontSize(10).fillColor('#374151').text(data.campus, { align: 'center' });
     doc.moveDown();

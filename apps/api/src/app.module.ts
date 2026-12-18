@@ -21,6 +21,7 @@ import { LecturersModule } from './lecturers/lecturers.module';
 import { FinanceModule } from './finance/finance.module';
 import { HrModule } from './hr/hr.module';
 import { ReportsModule } from './reports/reports.module';
+import { SettingsModule } from './settings/settings.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 
 @Module({
@@ -36,6 +37,7 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
       ],
     }),
     PrismaModule,
+    SettingsModule,
     HealthModule,
     AuthModule,
     UsersModule,

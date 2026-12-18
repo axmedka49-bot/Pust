@@ -8,6 +8,8 @@ import { ChevronDown, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { breadcrumbs, buildNavigation, type NavItem } from '@/config/nav';
 import { cn } from '@/lib/utils';
+import { useBranding } from '@/components/brand-provider';
+import { logoSrc } from '@/lib/branding';
 
 export function useNavigation() {
   const { user } = useAuth();
@@ -102,12 +104,20 @@ export function SidebarContent({
   onNavigate?: () => void;
 }) {
   const { sections, trail } = useNavigation();
+  const brand = useBranding();
+  const logo = logoSrc(brand);
 
   return (
     <div className="flex h-full flex-col bg-card">
       <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b px-3">
         {!collapsed && (
-          <Image src="/pust_logo.png" alt="PUST" width={140} height={40} className="h-8 w-auto object-contain" priority />
+          logo ? (
+            // The logo is uploaded by the institution and served by the API, so it is not a build-time image.
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={logo} alt={brand.universityName} className="h-8 w-auto max-w-[170px] object-contain" />
+          ) : (
+            <Image src="/pust_logo.png" alt={brand.shortName} width={140} height={40} className="h-8 w-auto object-contain" priority />
+          )
         )}
         {onToggle && (
           <button

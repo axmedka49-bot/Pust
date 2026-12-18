@@ -6,14 +6,12 @@ import {
 import { Prisma, StudentStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { FinanceService } from '../finance/finance.service';
 import {
   AddDocumentDto,
   AddGuardianDto,
-  AlumniDto,
-  CreateStudentDto,
   CreateSuspendDto,
   CreateTransferDto,
-  GraduateDto,
   UpdateStudentDto,
   UpdateTransferDto,
   UpsertMedicalDto,
@@ -26,6 +24,7 @@ export class StudentsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly standing: StudentStandingService,
+    private readonly finance: FinanceService,
   ) {}
 
   // ----------------------------------------------------------------- Profile
@@ -147,44 +146,6 @@ export class StudentsService {
     };
   }
 
-  async create(dto: CreateStudentDto, actorId?: string) {
-    const user = await this.prisma.user.findUnique({ where: { id: dto.userId } });
-    if (!user) throw new BadRequestException('User not found');
-
-    const existing = await this.prisma.studentProfile.findUnique({
-      where: { userId: dto.userId },
-    });
-    if (existing) throw new BadRequestException('User already has a student profile');
-
-    const studentId = await this.nextStudentId();
-
-    const profile = await this.prisma.studentProfile.create({
-      data: {
-        studentId,
-        userId: dto.userId,
-        campusId: dto.campusId,
-        dateOfBirth: dto.dateOfBirth ? new Date(dto.dateOfBirth) : undefined,
-        gender: dto.gender,
-        nationalId: dto.nationalId,
-        phone: dto.phone,
-        address: dto.address,
-        program: dto.program,
-        department: dto.department,
-        enrollmentDate: dto.enrollmentDate ? new Date(dto.enrollmentDate) : undefined,
-        status: StudentStatus.ACTIVE,
-      },
-    });
-
-    await this.audit.record({
-      userId: actorId,
-      action: 'student.profile.create',
-      entityType: 'StudentProfile',
-      entityId: profile.id,
-      meta: { studentId },
-    });
-    return this.findById(profile.id);
-  }
-
   async update(id: string, dto: UpdateStudentDto, actorId?: string) {
     await this.ensureExists(id);
 
@@ -247,7 +208,9 @@ export class StudentsService {
       },
     });
     await this.audit.record({ userId: actorId, action: 'student.profile.update', entityType: 'StudentProfile', entityId: id });
-    return updated;
+    // A new program means different fees: unpaid ones for registered semesters are issued again.
+    const billing = programChanged ? await this.finance.onProgramChange(id, actorId).catch(() => null) : null;
+    return billing && (billing.cancelled || billing.needsReview) ? { ...updated, billing } : updated;
   }
 
   private async nextStudentId(): Promise<string> {
@@ -378,33 +341,7 @@ export class StudentsService {
   }
 
   // ----------------------------------------------------------------- Graduation
-  async graduate(id: string, dto: GraduateDto, actorId?: string) {
-    await this.ensureExists(id);
-    const graduation = await this.prisma.studentGraduation.upsert({
-      where: { studentProfileId: id },
-      update: { ...dto, createdBy: actorId, ceremonyDate: dto.ceremonyDate ? new Date(dto.ceremonyDate) : undefined, awardDate: dto.awardDate ? new Date(dto.awardDate) : undefined },
-      create: { studentProfileId: id, ...dto, createdBy: actorId, ceremonyDate: dto.ceremonyDate ? new Date(dto.ceremonyDate) : undefined, awardDate: dto.awardDate ? new Date(dto.awardDate) : undefined },
-    });
-    await this.prisma.studentProfile.update({ where: { id }, data: { status: StudentStatus.GRADUATED } });
-    await this.audit.record({ userId: actorId, action: 'student.graduate', entityType: 'StudentProfile', entityId: id });
-    return graduation;
-  }
-
   // ----------------------------------------------------------------- Alumni
-  async upsertAlumni(id: string, dto: AlumniDto, actorId?: string) {
-    await this.ensureExists(id);
-    const alumni = await this.prisma.studentAlumni.upsert({
-      where: { studentProfileId: id },
-      update: dto,
-      create: { studentProfileId: id, ...dto },
-    });
-    if ((await this.prisma.studentProfile.findUnique({ where: { id } }))?.status !== 'ALUMNI') {
-      await this.prisma.studentProfile.update({ where: { id }, data: { status: StudentStatus.ALUMNI } });
-    }
-    await this.audit.record({ userId: actorId, action: 'student.alumni.upsert', entityType: 'StudentProfile', entityId: id });
-    return alumni;
-  }
-
   async listAlumni(params: { page?: number; limit?: number; scope?: Prisma.StudentProfileWhereInput }) {
     const page = Math.max(params.page ?? 1, 1);
     const limit = Math.min(Math.max(params.limit ?? 20, 1), 100);

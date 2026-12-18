@@ -1,3 +1,4 @@
+import { SettingsService } from '../settings/settings.service';
 import {
   BadRequestException,
   ConflictException,
@@ -45,6 +46,7 @@ export class AuthService {
     private readonly audit: AuditService,
     private readonly accessControl: AccessControlService,
     private readonly config: ConfigService,
+    private readonly settings: SettingsService,
   ) {}
 
   /** Creates a new self-registered account (defaults to the STUDENT role). */
@@ -278,7 +280,7 @@ export class AuthService {
     const base = this.config.get<string>('WEB_APP_URL', 'http://localhost:3000');
     await this.mail.send({
       to: user.email,
-      subject: 'Verify your University ERP account',
+      subject: `Verify your ${(await this.settings.get()).systemTitle} account`,
       html: `<p>Verify your email: <a href="${base}/verify-email?token=${token}">${base}/verify-email?token=${token}</a></p>`,
     });
   }

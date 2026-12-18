@@ -49,6 +49,8 @@ export interface AdmissionApplication {
   programText: string | null;
   department: string | null;
   campusId: string | null;
+  batchId: string | null;
+  batch?: { id: string; name: string; code: string } | null;
   status: string;
   notes: string | null;
   decidedBy: string | null;
@@ -103,55 +105,21 @@ export function reviewApplication(id: string) {
   return api(`/api/v1/registrar/admissions/${id}/review`, { method: 'POST' });
 }
 
-export function approveApplication(id: string) {
-  return api<{ student: { id: string; studentId: string }; credentials: { email: string; tempPassword: string } }>(
-    `/api/v1/registrar/admissions/${id}/approve`,
-    { method: 'POST', body: {} },
-  );
+export function approveApplication(id: string, batchId?: string) {
+  return api<{
+    student: { id: string; studentId: string };
+    credentials: { email: string; tempPassword: string };
+    batch?: { placed: boolean; message?: string };
+  }>(`/api/v1/registrar/admissions/${id}/approve`, { method: 'POST', body: batchId ? { batchId } : {} });
 }
 
 export function rejectApplication(id: string, reason?: string) {
   return api(`/api/v1/registrar/admissions/${id}/reject`, { method: 'POST', body: { reason } });
 }
 
-export function withdrawApplication(id: string) {
-  return api(`/api/v1/registrar/admissions/${id}/withdraw`, { method: 'POST' });
-}
-
 // ---- Referenced data ----
 export function listCampuses() {
   return api<CampusRef[]>('/api/v1/registrar/students/campuses');
-}
-
-// ---- Enrollment ----
-export interface EnrollmentRow {
-  id: string;
-  status: string;
-  enrolledAt: string;
-  course: { id: string; code: string; title: string; credits: number };
-  semesterRef: { id: string; name: string } | null;
-  studentProfile: { id: string; studentId: string; user: { firstName: string; lastName: string } };
-}
-
-export function listEnrollments(params: { page?: number; limit?: number; search?: string; status?: string; semesterId?: string; facultyId?: string; departmentId?: string; courseId?: string }) {
-  const q = new URLSearchParams();
-  if (params.page) q.set('page', String(params.page));
-  if (params.limit) q.set('limit', String(params.limit));
-  if (params.search) q.set('search', params.search);
-  if (params.status) q.set('status', params.status);
-  if (params.semesterId) q.set('semesterId', params.semesterId);
-  if (params.facultyId) q.set('facultyId', params.facultyId);
-  if (params.departmentId) q.set('departmentId', params.departmentId);
-  if (params.courseId) q.set('courseId', params.courseId);
-  return api<Paginated<EnrollmentRow>>(`/api/v1/registrar/enrollments?${q.toString()}`);
-}
-
-export function enrollStudent(data: { studentProfileId: string; courseId: string; semesterId?: string }) {
-  return api(`/api/v1/registrar/enrollments`, { method: 'POST', body: data });
-}
-
-export function dropEnrollment(id: string) {
-  return api(`/api/v1/registrar/enrollments/${id}/drop`, { method: 'POST' });
 }
 
 // ---- Academic history ----
@@ -180,6 +148,7 @@ export function academicHistory(studentProfileId: string) {
 }
 
 // ---- Graduation ----
+import type { ClearanceStatus } from './finance-api';
 export interface GraduationAuditRow {
   id: string;
   studentId: string;
@@ -187,6 +156,9 @@ export interface GraduationAuditRow {
   program: string | null;
   currentRegistrations: number;
   eligible: boolean;
+  financialClearance?: ClearanceStatus;
+  financialBalance?: number;
+  financiallyBlocked?: boolean;
   requirements: {
     totalRequiredCourses: number;
     completedRequiredCourses: number;
@@ -242,6 +214,7 @@ export interface RegisterStudentInput {
   address?: string;
   campusId?: string;
   programId?: string;
+  batchId?: string;
   program?: string;
   department?: string;
   yearOfStudy?: number;

@@ -2,6 +2,8 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { Prisma, Semester } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { ClearanceService } from '../finance/clearance.service';
+import { FinanceService } from '../finance/finance.service';
 import { studentCurriculum } from './curriculum.util';
 
 const PAGE_SIZE = 20;
@@ -51,6 +53,8 @@ export class SemesterRegistrationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly clearance: ClearanceService,
+    private readonly finance: FinanceService,
   ) {}
 
   policy() {
@@ -152,7 +156,8 @@ export class SemesterRegistrationService {
       entityId: id,
       meta: { reason },
     });
-    return { withdrawn: true };
+    const billing = await this.finance.onWithdrawal(record.studentProfileId, record.semesterId, actorId).catch(() => null);
+    return { withdrawn: true, billing };
   }
 
   // ------------------------------------------------------------ internals
@@ -202,6 +207,8 @@ export class SemesterRegistrationService {
             : 0;
         });
         registered++;
+        // Billing must never undo a registration that already succeeded.
+        await this.finance.autoBill(student.id, semester.id, actorId).catch(() => undefined);
       } catch (error) {
         const duplicate = error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
         if (!duplicate && !(error instanceof BadRequestException)) throw error;
@@ -236,7 +243,7 @@ export class SemesterRegistrationService {
   /** Works out, for each student, the semester they would enter and what stands in the way. */
   private async assess(semester: Semester, students: Student[]) {
     const policy = await this.policy();
-    const balances = await this.balances(students.map((s) => s.id));
+    const clearances = await this.clearance.evaluate(students.map((s) => s.id), 'REGISTRATION');
     const today = new Date(new Date().toISOString().slice(0, 10));
 
     const shared: string[] = [];
@@ -261,7 +268,8 @@ export class SemesterRegistrationService {
       const next = summer ? Math.max(reached, 1) : repeating ? Math.max(reached, 1) : reached + 1;
       const registered = Boolean(existing && existing.status !== 'WITHDRAWN');
       const semesterNumber = registered ? (existing!.semesterNumber ?? next) : next;
-      const balance = balances.get(s.id) ?? 0;
+      const clear = clearances.get(s.id)!;
+      const balance = clear.balance;
 
       const issues: { message: string; overridable?: boolean }[] = [];
       if (registered) {
@@ -274,8 +282,9 @@ export class SemesterRegistrationService {
           issues.push({ message: 'All program semesters are already taken' });
         }
         if (policy.requireBatch && !s.batchId) issues.push({ message: 'Not in a batch' });
-        if (policy.requireFinancialClearance && balance > policy.allowedBalance) {
-          issues.push({ message: `Overdue balance of ${balance.toFixed(2)}`, overridable: true });
+        if (clear.blocked) {
+          const why = clear.status === 'UNDER_REVIEW' ? `Payment under review${clear.note ? `: ${clear.note}` : ''}` : `Balance of ${balance.toFixed(2)} owed`;
+          issues.push({ message: `Not financially cleared. ${why}`, overridable: true });
         }
       }
 
@@ -290,32 +299,11 @@ export class SemesterRegistrationService {
         registrationStatus: existing?.status ?? null,
         semesterNumber,
         balance,
+        clearance: clear.status,
         issues,
         eligible: !issues.length,
       };
     });
-  }
-
-  /** Overdue amount per student: invoices, plus tuition that has no invoice yet. */
-  private async balances(ids: string[]) {
-    const where = {
-      studentProfileId: { in: ids },
-      status: { in: ['PENDING', 'PARTIALLY_PAID', 'OVERDUE'] as ('PENDING' | 'PARTIALLY_PAID' | 'OVERDUE')[] },
-      dueDate: { lt: new Date() },
-    };
-    const [invoices, tuitions] = await Promise.all([
-      this.prisma.invoice.groupBy({ by: ['studentProfileId'], where, _sum: { amount: true, paidAmount: true } }),
-      this.prisma.tuition.groupBy({
-        by: ['studentProfileId'],
-        where: { ...where, invoiceId: null },
-        _sum: { netAmount: true, paidAmount: true },
-      }),
-    ]);
-    const totals = new Map<string, number>();
-    const add = (id: string, owed: number) => totals.set(id, (totals.get(id) ?? 0) + Math.max(owed, 0));
-    for (const i of invoices) add(i.studentProfileId, (i._sum.amount ?? 0) - (i._sum.paidAmount ?? 0));
-    for (const t of tuitions) add(t.studentProfileId, (t._sum.netAmount ?? 0) - (t._sum.paidAmount ?? 0));
-    return totals;
   }
 
   private where(semesterId: string, f: RegistrationFilters): Prisma.StudentProfileWhereInput {

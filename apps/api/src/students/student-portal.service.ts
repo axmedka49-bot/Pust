@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { FinanceService } from '../finance/finance.service';
+import { ClearanceService } from '../finance/clearance.service';
 
 interface AssignmentFile {
   originalname: string;
@@ -22,6 +23,7 @@ export class StudentPortalService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly finance: FinanceService,
+    private readonly clearance: ClearanceService,
   ) {}
 
   private async profileFor(userId: string) {
@@ -343,8 +345,20 @@ export class StudentPortalService {
     });
   }
 
+  /** Results can be held back until fees are cleared, when the university's rule says so. */
+  private async withheld(profileId: string) {
+    const money = await this.clearance.evaluateOne(profileId, 'RESULTS');
+    if (!money.blocked) return null;
+    return {
+      withheld: true as const,
+      message: `Your results are held until your fees are cleared (balance ${money.balance.toFixed(2)}). Please contact the finance office.`,
+    };
+  }
+
   async results(userId: string) {
     const profile = await this.profileFor(userId);
+    const held = await this.withheld(profile.id);
+    if (held) return { studentId: profile.studentId, ...held, results: [] };
     const results = await publishedResults(this.prisma, [profile.id]);
     return {
       studentId: profile.studentId,
@@ -362,6 +376,8 @@ export class StudentPortalService {
 
   async examMarks(userId: string) {
     const profile = await this.profileFor(userId);
+    const held = await this.withheld(profile.id);
+    if (held) return { studentId: profile.studentId, ...held, courses: [], assessmentItems: [] } as never;
     const marks = await this.prisma.examMark.findMany({
       where: { studentProfileId: profile.id, exam: { released: true } },
       include: {
@@ -416,6 +432,8 @@ export class StudentPortalService {
 
   async transcript(userId: string) {
     const profile = await this.profileFor(userId);
+    const held = await this.withheld(profile.id);
+    if (held) return { studentId: profile.studentId, name: `${profile.user.firstName} ${profile.user.lastName}`, program: profile.program, gpa: '0.00', totalCredits: 0, results: [], ...held } as never;
     const results = await publishedResults(this.prisma, [profile.id]);
     const mapped = results.map(({ course, ...r }) => ({
       ...r,
@@ -435,6 +453,8 @@ export class StudentPortalService {
 
   async transcriptPdf(userId: string) {
     const profile = await this.profileFor(userId);
+    const held = await this.withheld(profile.id);
+    if (held) throw new ForbiddenException(held.message);
     return transcriptPdf(this.prisma, profile.id);
   }
 
@@ -442,11 +462,13 @@ export class StudentPortalService {
     const profile = await this.profileFor(userId);
     const invoices = await this.prisma.invoice.findMany({
       where: { studentProfileId: profile.id },
-      include: { payments: { orderBy: { paidAt: 'desc' } } },
+      include: { payments: { orderBy: { paidAt: 'desc' } }, installments: { orderBy: { seq: 'asc' } } },
       orderBy: { createdAt: 'desc' },
     });
-    const totalBilled = invoices.reduce((sum, i) => sum + i.amount, 0);
-    const totalPaid = invoices.reduce((sum, i) => sum + i.paidAmount, 0);
+    // Cancelled invoices are shown but do not count towards what is owed.
+    const live = invoices.filter((i) => i.status !== 'CANCELLED');
+    const totalBilled = live.reduce((sum, i) => sum + i.amount, 0);
+    const totalPaid = live.reduce((sum, i) => sum + i.paidAmount, 0);
     return {
       studentId: profile.studentId,
       totalBilled,

@@ -38,7 +38,11 @@ export default function StudentTranscriptPage() {
         backLabel="Dashboard"
       />
 
-      <Button variant="outline" disabled={pdf.isPending} onClick={() => pdf.mutate()}>
+      {data?.withheld ? (
+        <div className="rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">{data.message}</div>
+      ) : null}
+
+      <Button variant="outline" disabled={pdf.isPending || data?.withheld} onClick={() => pdf.mutate()}>
         <Download /> Download PDF
       </Button>
 

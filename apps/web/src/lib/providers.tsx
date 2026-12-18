@@ -6,6 +6,7 @@ import { Toaster } from 'sonner';
 import { useState, ReactNode } from 'react';
 import { AuthProvider } from './auth-context';
 import { NavigationProgress } from '@/components/ui/navigation-progress';
+import { BrandProvider } from '@/components/brand-provider';
 
 export function Providers({ children }: { children: ReactNode }) {
   const [queryClient] = useState(
@@ -25,7 +26,9 @@ export function Providers({ children }: { children: ReactNode }) {
     <QueryClientProvider client={queryClient}>
       <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
         <NavigationProgress />
-        <AuthProvider>{children}</AuthProvider>
+        <BrandProvider>
+          <AuthProvider>{children}</AuthProvider>
+        </BrandProvider>
         <Toaster richColors position="top-right" />
       </ThemeProvider>
     </QueryClientProvider>

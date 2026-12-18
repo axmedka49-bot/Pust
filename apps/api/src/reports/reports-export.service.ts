@@ -1,6 +1,8 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import PDFDocument from 'pdfkit';
 import ExcelJS from 'exceljs';
+import { PrismaService } from '../prisma/prisma.service';
+import { DocumentBrand, loadBrand, pdfLetterhead, xlsxLetterhead } from '../settings/document-brand';
 
 export type ReportFormat = 'csv' | 'xlsx' | 'pdf';
 
@@ -27,37 +29,42 @@ const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.s
 
 @Injectable()
 export class ReportsExportService {
+  constructor(private readonly prisma: PrismaService) {}
+
   async render(kind: string, format: ReportFormat, sections: ExportSection[]): Promise<ExportFile> {
+    const brand = await loadBrand(this.prisma);
     switch (format) {
       case 'csv':
-        return { buffer: this.toCsv(sections), mime: 'text/csv', extension: 'csv' };
+        return { buffer: this.toCsv(sections, brand), mime: 'text/csv', extension: 'csv' };
       case 'xlsx':
-        return { buffer: await this.toXlsx(kind, sections), mime: XLSX_MIME, extension: 'xlsx' };
+        return { buffer: await this.toXlsx(kind, sections, brand), mime: XLSX_MIME, extension: 'xlsx' };
       case 'pdf':
-        return { buffer: await this.toPdf(kind, sections), mime: 'application/pdf', extension: 'pdf' };
+        return { buffer: await this.toPdf(kind, sections, brand), mime: 'application/pdf', extension: 'pdf' };
       default:
         throw new BadRequestException(`Unsupported export format: ${String(format)}`);
     }
   }
 
   async renderTable(table: ReportTable, format: 'xlsx' | 'pdf'): Promise<ExportFile> {
+    const brand = await loadBrand(this.prisma);
     return format === 'xlsx'
-      ? { buffer: await this.tableXlsx(table), mime: XLSX_MIME, extension: 'xlsx' }
-      : { buffer: await this.tablePdf(table), mime: 'application/pdf', extension: 'pdf' };
+      ? { buffer: await this.tableXlsx(table, brand), mime: XLSX_MIME, extension: 'xlsx' }
+      : { buffer: await this.tablePdf(table, brand), mime: 'application/pdf', extension: 'pdf' };
   }
 
-  private async tableXlsx(table: ReportTable): Promise<Buffer> {
+  private async tableXlsx(table: ReportTable, brand: DocumentBrand): Promise<Buffer> {
     const workbook = new ExcelJS.Workbook();
-    workbook.creator = 'University ERP';
-    const sheet = workbook.addWorksheet(this.sheetName(table.title, 0), {
-      views: [{ state: 'frozen', ySplit: 4 }],
-    });
+    workbook.creator = brand.systemTitle;
+    const sheet = workbook.addWorksheet(this.sheetName(table.title, 0));
+    const top = xlsxLetterhead(workbook, sheet, brand);
     sheet.addRow([table.title]).font = { bold: true, size: 14 };
     sheet.addRow([table.subtitle]);
     sheet.addRow([]);
     sheet.addRow(table.columns).font = { bold: true };
     sheet.addRows(table.rows);
-    sheet.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: table.columns.length } };
+    const header = top + 4;
+    sheet.views = [{ state: 'frozen', ySplit: header }];
+    sheet.autoFilter = { from: { row: header, column: 1 }, to: { row: header, column: table.columns.length } };
     table.columns.forEach((title, i) => {
       const longest = table.rows.reduce((n, row) => Math.max(n, String(row[i] ?? '').length), title.length);
       sheet.getColumn(i + 1).width = Math.min(Math.max(longest, 8), 60) + 2;
@@ -66,7 +73,7 @@ export class ReportsExportService {
   }
 
   /** A landscape table: long cells wrap and the column headings repeat on every page. */
-  private tablePdf(table: ReportTable): Promise<Buffer> {
+  private tablePdf(table: ReportTable, brand: DocumentBrand): Promise<Buffer> {
     return new Promise<Buffer>((resolve, reject) => {
       const margin = 30;
       const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin });
@@ -85,7 +92,8 @@ export class ReportsExportService {
       const widths = weights.map((w) => (w / sum) * width);
       const bottom = doc.page.height - margin - 10;
 
-      doc.fontSize(14).fillColor('#1e3a8a').text(table.title, margin, margin);
+      pdfLetterhead(doc, brand);
+      doc.fontSize(14).fillColor('#1e3a8a').text(table.title, margin, doc.y);
       doc.fontSize(9).fillColor('#6b7280');
       doc.text(`${table.subtitle} · Generated ${new Date().toISOString().slice(0, 10)}`);
       let y = doc.y + 8;
@@ -123,8 +131,8 @@ export class ReportsExportService {
 
   // ---------------------------------------------------------------------- CSV
 
-  private toCsv(sections: ExportSection[]): Buffer {
-    const lines: string[] = [];
+  private toCsv(sections: ExportSection[], brand: DocumentBrand): Buffer {
+    const lines: string[] = [this.escapeCsv(brand.universityName), ''];
     for (const section of sections) {
       lines.push(section.title);
       for (const row of section.rows) {
@@ -143,12 +151,13 @@ export class ReportsExportService {
 
   // --------------------------------------------------------------------- XLSX
 
-  private async toXlsx(kind: string, sections: ExportSection[]): Promise<Buffer> {
+  private async toXlsx(kind: string, sections: ExportSection[], brand: DocumentBrand): Promise<Buffer> {
     const workbook = new ExcelJS.Workbook();
-    workbook.creator = 'University ERP';
+    workbook.creator = brand.systemTitle;
 
     sections.forEach((section, index) => {
       const sheet = workbook.addWorksheet(this.sheetName(section.title, index));
+      xlsxLetterhead(workbook, sheet, brand);
       const header = section.rows[0];
       if (header) {
         const headerRow = sheet.addRow(header);
@@ -159,13 +168,12 @@ export class ReportsExportService {
       for (let i = 1; i < section.rows.length; i++) {
         sheet.addRow(section.rows[i]);
       }
-      sheet.columns.forEach((col) => {
-        const max = Math.min(
-          (col.values ?? []).reduce<number>((acc, v) => Math.max(acc, String(v ?? '').length), 10),
-          40,
-        );
-        col.width = max + 2;
-      });
+      // Widths come from the table, not from the letterhead lines above it.
+      const columns = Math.max(...section.rows.map((r) => r.length), 0);
+      for (let c = 0; c < columns; c++) {
+        const longest = section.rows.reduce((n, r) => Math.max(n, String(r[c] ?? '').length), 10);
+        sheet.getColumn(c + 1).width = Math.min(longest, 40) + 2;
+      }
     });
 
     const buffer = await workbook.xlsx.writeBuffer();
@@ -179,7 +187,7 @@ export class ReportsExportService {
 
   // ---------------------------------------------------------------------- PDF
 
-  private async toPdf(kind: string, sections: ExportSection[]): Promise<Buffer> {
+  private async toPdf(kind: string, sections: ExportSection[], brand: DocumentBrand): Promise<Buffer> {
     return new Promise<Buffer>((resolve, reject) => {
       const doc = new PDFDocument({ size: 'A4', margin: 40 });
       const chunks: Buffer[] = [];
@@ -187,7 +195,8 @@ export class ReportsExportService {
       doc.on('end', () => resolve(Buffer.concat(chunks)));
       doc.on('error', reject);
 
-      doc.fontSize(18).fillColor('#111827').text(titleCase(kind), { align: 'center' });
+      pdfLetterhead(doc, brand);
+      doc.fontSize(16).fillColor('#111827').text(titleCase(kind), { align: 'center' });
       doc.moveDown(0.4);
       doc.fontSize(9).fillColor('#6b7280').text(`Generated ${new Date().toLocaleString()}`, { align: 'center' });
       doc.moveDown(1);

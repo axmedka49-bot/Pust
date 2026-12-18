@@ -1,5 +1,6 @@
 'use client';
 
+import { currencySymbol } from '@/lib/currency';
 import { useQuery } from '@tanstack/react-query';
 import { Award, CalendarCheck, Users, Wallet } from 'lucide-react';
 import { admissionsReport, attendanceReport, financeReport, studentsReport } from '@/lib/reports-api';
@@ -25,7 +26,7 @@ export function ExecutiveDashboard() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat icon={<Users className="h-4 w-4" />} label="Total students" value={num(students.data.total)} sub={`${students.data.active} active`} />
         <Stat icon={<Award className="h-4 w-4" />} label="Admission applications" value={num(admissions.data.total)} sub={`${admissions.data.conversionRate}% conversion`} />
-        <Stat icon={<Wallet className="h-4 w-4" />} label="Collected (finance)" value={`$${finance.data.totalCollected.toLocaleString()}`} sub={`${finance.data.collectionRate}% collection rate`} tone="text-emerald-600" />
+        <Stat icon={<Wallet className="h-4 w-4" />} label="Fees collected" value={`${currencySymbol()}${finance.data.totalCollected.toLocaleString()}`} sub={`${finance.data.collectionRate}% collection rate`} tone="text-emerald-600" />
         <Stat icon={<CalendarCheck className="h-4 w-4" />} label="Attendance rate" value={`${attendance.data.presentPct}%`} sub={`${num(attendance.data.absent)} absent`} />
       </div>
 
@@ -47,7 +48,7 @@ export function ExecutiveDashboard() {
         <DashCard title="Students by programme" description="Current enrolment distribution.">
           <BarList rows={students.data.byProgram.map((p) => ({ label: p.program, value: p.count }))} />
         </DashCard>
-        <DashCard title="Revenue by fee type" description="Billed per fee category.">
+        <DashCard title="Revenue by fee type" description="Invoiced for each kind of fee.">
           <BarList
             rows={finance.data.byFeeType.map((f) => ({
               label: f.feeType,

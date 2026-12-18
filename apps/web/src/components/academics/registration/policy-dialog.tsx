@@ -8,8 +8,6 @@ import type { Field, Row } from '@/lib/academics';
 import { FormDialog } from '@/components/data/form-dialog';
 
 const FIELDS: Field[] = [
-  { name: 'requireFinancialClearance', label: 'Require financial clearance', type: 'boolean' },
-  { name: 'allowedBalance', label: 'Overdue balance still allowed', type: 'number' },
   { name: 'enforceRegistrationWindow', label: 'Only within registration dates', type: 'boolean' },
   { name: 'requireBatch', label: 'Student must be in a batch', type: 'boolean' },
   { name: 'retakeFlatFee', label: 'Retake fee per course', type: 'number' },
@@ -27,8 +25,6 @@ export function PolicyDialog({ open, onClose }: { open: boolean; onClose: () => 
       api(URL, {
         method: 'PUT',
         body: {
-          requireFinancialClearance: v.requireFinancialClearance,
-          allowedBalance: Number(v.allowedBalance) || 0,
           enforceRegistrationWindow: v.enforceRegistrationWindow,
           requireBatch: v.requireBatch,
           retakeFlatFee: Number(v.retakeFlatFee) || 0,

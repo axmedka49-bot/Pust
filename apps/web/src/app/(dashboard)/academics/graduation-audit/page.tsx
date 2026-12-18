@@ -8,6 +8,8 @@ import { assetList } from '@/lib/academics';
 import { PageHeading } from '@/components/page-heading';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { ClearanceBadge } from '@/components/finance/clearance-badge';
+import type { ClearanceStatus } from '@/lib/finance-api';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 
@@ -18,6 +20,9 @@ interface AuditRow {
   program: string | null;
   currentRegistrations: number;
   eligible: boolean;
+  financialClearance?: ClearanceStatus;
+  financialBalance?: number;
+  financiallyBlocked?: boolean;
   requirements: {
     totalRequiredCourses: number;
     completedRequiredCourses: number;
@@ -86,6 +91,7 @@ export default function GraduationAuditPage() {
                   <TableHead>Program</TableHead>
                   <TableHead>Requirements</TableHead>
                   <TableHead>Registrations</TableHead>
+                  <TableHead>Fees</TableHead>
                   <TableHead>Status</TableHead>
                 </TableRow>
               </TableHeader>
@@ -107,6 +113,10 @@ export default function GraduationAuditPage() {
                       </div>
                     </TableCell>
                     <TableCell>{a.currentRegistrations}</TableCell>
+                    <TableCell>
+                      {a.financialClearance ? <ClearanceBadge status={a.financialClearance} /> : '—'}
+                      {a.financiallyBlocked ? <div className="text-xs text-destructive">{(a.financialBalance ?? 0).toFixed(2)} owed</div> : null}
+                    </TableCell>
                     <TableCell>
                       {a.eligible ? (
                         <Badge className="gap-1"><CheckCircle2 className="h-3 w-3" /> Eligible</Badge>

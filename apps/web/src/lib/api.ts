@@ -69,6 +69,18 @@ export async function api<T = unknown>(
   return data as T;
 }
 
+/** Loads a file from an authenticated endpoint as a temporary URL, for showing or printing it before saving. */
+export async function fetchFileUrl(path: string, allowRefresh = true): Promise<string> {
+  const token = getAccessToken();
+  const res = await fetch(`${API_URL}${path}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    credentials: 'include',
+  });
+  if (res.status === 401 && allowRefresh && (await tryRefresh())) return fetchFileUrl(path, false);
+  if (!res.ok) throw new ApiError(res.status, `Could not load the file (${res.status})`, undefined);
+  return URL.createObjectURL(await res.blob());
+}
+
 /** Saves a file from an authenticated endpoint. */
 export async function download(path: string, filename: string, allowRefresh = true): Promise<void> {
   const token = getAccessToken();

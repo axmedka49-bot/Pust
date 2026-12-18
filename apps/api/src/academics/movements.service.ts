@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { MovementType, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { FinanceService } from '../finance/finance.service';
 import { AssignBatchDto, ChangeShiftDto, MoveSemesterDto } from './movements.dto';
 
 const PAGE_SIZE = 20;
@@ -12,6 +13,7 @@ export class MovementsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly finance: FinanceService,
   ) {}
 
   async students(filters: { search?: string; programId?: string; batchId?: string; shiftId?: string; page: number }) {
@@ -284,6 +286,11 @@ export class MovementsService {
         status: 'REGISTERED',
       });
     });
+    // Fees follow the student: the semester they left is cancelled if unpaid, the one they entered is billed.
+    for (const studentProfileId of moving) {
+      await this.finance.onWithdrawal(studentProfileId, fromSemesterId, actorId).catch(() => undefined);
+      await this.finance.autoBill(studentProfileId, toSemesterId, actorId).catch(() => undefined);
+    }
     return this.done('semester', to.id, moving.length, students.length, actorId);
   }
 

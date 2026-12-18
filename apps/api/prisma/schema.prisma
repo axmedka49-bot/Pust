@@ -118,6 +118,7 @@ model User {
   twoFactorSecret  String?
   twoFactorEnabled Boolean    @default(false)
   lastLoginAt      DateTime?
+  paymentsRecorded Payment[] @relation("PaymentRecorder")
   campusId         String?
   campus           Campus?    @relation(fields: [campusId], references: [id], onDelete: SetNull)
   createdAt        DateTime   @default(now())
@@ -212,8 +213,9 @@ model StudentProfile {
   examMarks           ExamMark[]
   grades              AssessmentGrade[]
   invoices            Invoice[]
-  tuitions            Tuition[]
   awards              StudentAward[]
+  credits             StudentCredit[]
+  clearanceExceptions ClearanceException[]
   notifications       StudentNotification[]
   messages            Message[]
 
@@ -394,6 +396,9 @@ enum PaymentMethod {
   MOBILE_MONEY
   CHEQUE
   SCHOLARSHIP
+  CASH
+  /// Paying an invoice from the student's credit balance.
+  STUDENT_CREDIT
 }
 
 enum NotificationType {
@@ -663,13 +668,20 @@ model AssignmentAnswer {
 
 model Invoice {
   id               String         @id @default(uuid())
+  /// Sequential, assigned by the database: INV-2026-000001.
+  number           String         @unique @default(dbgenerated("((('INV-'::text || to_char(now(), 'YYYY'::text)) || '-'::text) || lpad((nextval('invoice_number_seq'::regclass))::text, 6, '0'::text))"))
   studentProfileId String
   studentProfile   StudentProfile @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
   item             String
   description      String?
+  // Net amount to pay: the fee less discountAmount and scholarshipAmount.
   amount           Float
+  discountAmount   Float          @default(0)
+  scholarshipAmount Float         @default(0)
   paidAmount       Float          @default(0)
   feeType          FeeType?
+  feeStructureId   String?
+  feeStructure     FeeStructure?  @relation(fields: [feeStructureId], references: [id], onDelete: SetNull)
   dueDate          DateTime?
   status           InvoiceStatus  @default(PENDING)
   semesterId       String?
@@ -678,24 +690,161 @@ model Invoice {
 
   courseRegistration StudentEnrollment?
   payments           Payment[]
-  tuition            Tuition?
+  installments       InvoiceInstallment[]
 
   @@index([studentProfileId])
   @@index([semesterId])
   @@index([feeType])
+  @@index([feeStructureId])
   @@map("invoices")
+}
+
+/// Institution-wide preferences: name, logo, brand colour, contact details. One row, id "default".
+model SystemSetting {
+  id             String    @id @default("default")
+  universityName String    @default("PUST University")
+  shortName      String    @default("PUST")
+  /// The name of the system shown in the browser tab and emails.
+  systemTitle    String    @default("University ERP")
+  /// Hex colour, e.g. #1450d2. Drives the whole interface.
+  primaryColor   String    @default("#1450d2")
+  logoFile       String?
+  logoUpdatedAt  DateTime?
+  /// The small square icon shown in the browser tab.
+  faviconFile    String?
+  faviconUpdatedAt DateTime?
+  address        String?
+  phone          String?
+  email          String?
+  website        String?
+  currencySymbol String    @default("$")
+  updatedBy      String?
+  updatedAt      DateTime  @updatedAt
+
+  @@map("system_settings")
+}
+
+/// How billing reacts to students joining, leaving or changing program. One row, id "default".
+model FinanceSetting {
+  id                       String  @id @default("default")
+  /// Bill a student from the fee structures as soon as they are registered for a semester.
+  autoBillOnRegistration   Boolean @default(true)
+  defaultInstallments      Int     @default(1)
+  dueDaysAfterRegistration Int     @default(30)
+  /// Cancel a withdrawn student's unpaid invoices for that semester.
+  cancelOnWithdrawal       Boolean @default(true)
+  /// Cancel and re-issue unpaid invoices when a student changes program.
+  rebillOnProgramChange    Boolean @default(true)
+  updatedAt                DateTime @updatedAt
+
+  @@map("finance_settings")
+}
+
+/// One part of an invoice paid in installments. Payments fill them oldest first.
+model InvoiceInstallment {
+  id        String   @id @default(uuid())
+  invoiceId String
+  invoice   Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  seq       Int
+  amount    Float
+  dueDate   DateTime
+
+  @@unique([invoiceId, seq])
+  @@map("invoice_installments")
 }
 
 model Payment {
   id        String        @id @default(uuid())
+  /// Sequential, assigned by the database: RCP-2026-000001.
+  receiptNumber String    @unique @default(dbgenerated("((('RCP-'::text || to_char(now(), 'YYYY'::text)) || '-'::text) || lpad((nextval('receipt_number_seq'::regclass))::text, 6, '0'::text))"))
   invoiceId String
   invoice   Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  /// Applied to the invoice. Negative on a reversal.
   amount    Float
+  /// Received above the invoice balance and kept as student credit.
+  excess    Float         @default(0)
   method    PaymentMethod @default(CARD)
   ref       String?
   paidAt    DateTime      @default(now())
+  /// The cashier.
+  recordedBy String?
+  recorder   User?        @relation("PaymentRecorder", fields: [recordedBy], references: [id], onDelete: SetNull)
+  /// A reversal is its own record pointing at the payment it undoes; the original is never changed.
+  reversalOfId   String?  @unique
+  reversalOf     Payment? @relation("PaymentReversal", fields: [reversalOfId], references: [id], onDelete: Restrict)
+  reversal       Payment? @relation("PaymentReversal")
+  reversalReason String?
 
+  @@index([invoiceId])
+  @@index([recordedBy])
+  @@index([paidAt])
   @@map("payments")
+}
+
+/// What a financial clearance is needed for.
+enum ClearancePurpose {
+  REGISTRATION
+  EXAMINATION
+  RESULTS
+  GRADUATION
+}
+
+/// Who is not asked to pay, or whose payment is being checked.
+enum ClearanceExceptionKind {
+  EXEMPTED
+  SPONSORED
+  UNDER_REVIEW
+}
+
+/// One row per purpose: whether clearance is required and how much balance still counts as cleared.
+model ClearancePolicy {
+  purpose        ClearancePurpose @id
+  required       Boolean          @default(false)
+  /// Balance a student may still owe and be cleared.
+  allowedBalance Float            @default(0)
+  /// Count only invoices already past their due date.
+  overdueOnly    Boolean          @default(false)
+  updatedAt      DateTime         @default(now()) @updatedAt
+
+  @@map("clearance_policies")
+}
+
+/// An approved exemption or sponsor, or a hold while a payment is verified. Revoked, never deleted.
+model ClearanceException {
+  id               String                 @id @default(uuid())
+  studentProfileId String
+  studentProfile   StudentProfile         @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
+  kind             ClearanceExceptionKind
+  sponsorName      String?
+  reason           String
+  /// Empty means every purpose.
+  purposes         ClearancePurpose[]
+  validFrom        DateTime               @default(now())
+  validUntil       DateTime?
+  revokedAt        DateTime?
+  revokedBy        String?
+  createdBy        String?
+  createdAt        DateTime               @default(now())
+
+  @@index([studentProfileId])
+  @@map("clearance_exceptions")
+}
+
+/// Money a student holds with the university: overpayments in, applications and refunds out.
+model StudentCredit {
+  id               String         @id @default(uuid())
+  studentProfileId String
+  studentProfile   StudentProfile @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
+  /// Positive adds credit, negative uses or pays it out.
+  amount           Float
+  reason           String
+  paymentId        String?
+  invoiceId        String?
+  createdBy        String?
+  createdAt        DateTime       @default(now())
+
+  @@index([studentProfileId])
+  @@map("student_credits")
 }
 
 // --------------------------------------------------------------------------
@@ -711,6 +860,13 @@ enum FeeType {
   SPORTS
   MEDICAL
   OTHER
+}
+
+/// Who a fee is charged to: everyone, students registering for the first time, or returning students.
+enum FeeStudentType {
+  ALL
+  NEW
+  CONTINUING
 }
 
 enum FeeApplyTo {
@@ -791,44 +947,24 @@ model FeeStructure {
   campusId     String?
   campus       Campus?     @relation(fields: [campusId], references: [id], onDelete: SetNull)
   yearOfStudy  Int?
+  /// Narrowing, on top of applyTo. Empty means no restriction.
+  academicYearId String?
+  academicYear   AcademicYear? @relation(fields: [academicYearId], references: [id], onDelete: SetNull)
+  /// The semester of the year this fee is charged in (1 = first semester).
+  semesterNumber Int?
+  batchId        String?
+  batch          Batch?        @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  studentType    FeeStudentType @default(ALL)
   active       Boolean     @default(true)
   createdAt    DateTime    @default(now())
   updatedAt    DateTime    @updatedAt
 
-  tuitions Tuition[]
+  invoices Invoice[]
 
   @@index([type])
   @@index([programId])
   @@index([applyTo])
   @@map("fee_structures")
-}
-
-model Tuition {
-  id                String         @id @default(uuid())
-  studentProfileId  String
-  studentProfile    StudentProfile @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
-  semesterId        String?
-  semester          Semester?      @relation(fields: [semesterId], references: [id], onDelete: SetNull)
-  feeStructureId    String?
-  feeStructure      FeeStructure?  @relation(fields: [feeStructureId], references: [id], onDelete: SetNull)
-  item              String
-  description       String?
-  amount            Float
-  discountAmount    Float          @default(0)
-  scholarshipAmount Float          @default(0)
-  netAmount         Float
-  paidAmount        Float          @default(0)
-  status            InvoiceStatus  @default(PENDING)
-  dueDate           DateTime?
-  invoiceId         String?        @unique
-  invoice           Invoice?       @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
-  createdAt         DateTime       @default(now())
-  updatedAt         DateTime       @updatedAt
-
-  @@index([studentProfileId])
-  @@index([semesterId])
-  @@index([status])
-  @@map("tuitions")
 }
 
 model Scholarship {
@@ -1364,6 +1500,7 @@ enum CalendarEventType {
 
 model AcademicYear {
   id        String             @id @default(uuid())
+  feeStructures FeeStructure[]
   name      String             @unique
   startDate DateTime
   endDate   DateTime
@@ -1411,7 +1548,6 @@ model Semester {
   exams               Exam[]
   grades              AssessmentGrade[]
   assignments         Assignment[]
-  tuitions            Tuition[]
   invoices            Invoice[]
   courseAssignments   CourseAssignment[]
   events              AcademicCalendarEvent[]
@@ -1518,6 +1654,8 @@ model AdmissionApplication {
   department     String?
   campusId       String?
   campus         Campus?         @relation(fields: [campusId], references: [id], onDelete: SetNull)
+  batchId        String?
+  batch          Batch?          @relation(fields: [batchId], references: [id], onDelete: SetNull)
   guardians      Json?
   documents      Json?
   status         AdmissionStatus @default(PENDING)
@@ -1534,6 +1672,7 @@ model AdmissionApplication {
   @@index([email])
   @@index([programId])
   @@index([campusId])
+  @@index([batchId])
   @@map("admission_applications")
 }
 
@@ -1819,6 +1958,7 @@ enum BatchStatus {
 
 model Batch {
   id                     String             @id @default(uuid())
+  feeStructures          FeeStructure[]
   code                   String             @unique
   name                   String
   programId              String
@@ -1836,8 +1976,9 @@ model Batch {
   createdAt              DateTime           @default(now())
   updatedAt              DateTime           @default(now()) @updatedAt
 
-  students StudentProfile[]
-  sections BatchSection[]
+  students     StudentProfile[]
+  sections     BatchSection[]
+  applications AdmissionApplication[]
 
   @@index([programId])
   @@index([admissionYearId])
@@ -1936,9 +2077,6 @@ model AcademicCalendarEvent {
 /// Single configurable row that decides who may register for a semester.
 model RegistrationPolicy {
   id                        String   @id @default("default")
-  requireFinancialClearance Boolean  @default(true)
-  /// Overdue balance a student may still carry and be cleared.
-  allowedBalance            Float    @default(0)
   enforceRegistrationWindow Boolean  @default(false)
   requireBatch              Boolean  @default(false)
   retakeFlatFee             Float    @default(0)

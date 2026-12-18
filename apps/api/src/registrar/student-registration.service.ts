@@ -1,14 +1,12 @@
 import {
   BadRequestException,
   Injectable,
-  NotFoundException,
 } from '@nestjs/common';
 import { Prisma, StudentGender } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { RegisterStudentDto } from './dto/registrar.dto';
 
-const PASSWORD_ROUNDS = 12;
 
 @Injectable()
 export class StudentRegistrationService {
@@ -31,6 +29,23 @@ export class StudentRegistrationService {
       if (!campus) throw new BadRequestException('Campus not found');
     }
 
+    // A batch must belong to the chosen program; its admission year fills the intake year.
+    let intakeYear = dto.intakeYear;
+    let programId = dto.programId;
+    if (dto.batchId) {
+      const batch = await this.prisma.batch.findUnique({
+        where: { id: dto.batchId },
+        include: { admissionYear: true },
+      });
+      if (!batch) throw new BadRequestException('Batch not found');
+      if (batch.status === 'CLOSED') throw new BadRequestException('This batch is closed');
+      if (programId && programId !== batch.programId) {
+        throw new BadRequestException('The batch does not belong to the chosen program');
+      }
+      programId = batch.programId;
+      intakeYear = intakeYear || batch.admissionYear?.name || undefined;
+    }
+
     const reference = await this.nextReference();
     const application = await this.prisma.admissionApplication.create({
       data: {
@@ -45,8 +60,9 @@ export class StudentRegistrationService {
         address: dto.address,
         previousSchool: dto.previousSchool,
         previousResult: dto.previousResult,
-        intakeYear: dto.intakeYear,
-        programId: dto.programId,
+        intakeYear,
+        programId,
+        batchId: dto.batchId,
         programText: dto.program,
         department: dto.department,
         year: dto.yearOfStudy ?? 1,

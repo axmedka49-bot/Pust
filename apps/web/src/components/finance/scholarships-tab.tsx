@@ -17,6 +17,7 @@ import { listStudents } from '@/lib/students-api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Pager, usePaged } from './pager';
 import { StatusBadge, CardShell, TableShell, TitleCase, fmt, selectCls } from './shared';
 import { TableRow, TableCell } from '@/components/ui/table';
 
@@ -36,6 +37,8 @@ export function ScholarshipsTab() {
 
   const list = useQuery({ queryKey: ['finance-scholarships'], queryFn: () => listScholarships() });
   const awards = useQuery({ queryKey: ['finance-awards'], queryFn: () => listAwards() });
+  const { rows: scholarshipRows, pager: scholarshipPager } = usePaged(list.data ?? [], 'scholarships');
+  const { rows: awardRows, pager: awardPager } = usePaged(awards.data ?? [], 'awards');
   const students = useQuery({
     queryKey: ['finance-award-students'],
     queryFn: () => listStudents({ limit: 1000 }).then((r) => r.data),
@@ -148,7 +151,7 @@ export function ScholarshipsTab() {
       <CardShell title="Scholarships" icon={<Award className="h-5 w-5" />}>
         <div className="overflow-x-auto">
           <TableShell loading={list.isLoading} error={list.error as Error} headers={['Code', 'Name', 'Type', 'Amount', 'Awards', 'Status', '']}>
-            {(list.data ?? []).map((s: Scholarship) => (
+            {scholarshipRows.map((s: Scholarship) => (
               <TableRow key={s.id}>
                 <TableCell className="font-mono text-sm">{s.code}</TableCell>
                 <TableCell>
@@ -168,12 +171,13 @@ export function ScholarshipsTab() {
             ))}
           </TableShell>
         </div>
+        <Pager {...scholarshipPager} />
       </CardShell>
 
       <CardShell title="Awards" icon={<UserPlus className="h-5 w-5" />}>
         <div className="overflow-x-auto">
           <TableShell loading={awards.isLoading} error={awards.error as Error} headers={['Student', 'Scholarship', 'Amount', 'Status', 'Awarded']}>
-            {(awards.data ?? []).map((a: StudentAward) => (
+            {awardRows.map((a: StudentAward) => (
               <TableRow key={a.id}>
                 <TableCell>
                   <div className="text-sm font-medium">{a.studentProfile.user.firstName} {a.studentProfile.user.lastName}</div>
@@ -187,6 +191,7 @@ export function ScholarshipsTab() {
             ))}
           </TableShell>
         </div>
+        <Pager {...awardPager} />
       </CardShell>
     </div>
   );

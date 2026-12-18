@@ -12,6 +12,8 @@ import { Mail, Lock, Eye, EyeOff } from 'lucide-react';
 import { ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { homeForRole } from '@/lib/home';
+import { useBranding } from '@/components/brand-provider';
+import { logoSrc } from '@/lib/branding';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -33,6 +35,8 @@ type FormValues = z.infer<typeof schema>;
 
 export function LoginPage() {
   const { login } = useAuth();
+  const brand = useBranding();
+  const logo = logoSrc(brand);
   const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -59,16 +63,24 @@ export function LoginPage() {
 
   return (
     <Card className="w-full overflow-hidden rounded-2xl border border-border/50 bg-gradient-to-br from-card to-muted/40 shadow-2xl backdrop-blur-xl">
-      <div className="relative h-56 w-full">
-        <Image
-          src="/logo_for_login+form.png"
-          alt="University login logo"
-          fill
-          className="object-cover"
-          sizes="(max-width: 768px) 100vw, 448px"
-          priority
-        />
-      </div>
+      {logo ? (
+        <div className="flex h-56 w-full flex-col items-center justify-center gap-3 bg-muted/40 p-6">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={logo} alt={brand.universityName} className="max-h-32 w-auto max-w-full object-contain" />
+          <p className="text-center text-lg font-semibold tracking-tight">{brand.universityName}</p>
+        </div>
+      ) : (
+        <div className="relative h-56 w-full">
+          <Image
+            src="/logo_for_login+form.png"
+            alt={brand.universityName}
+            fill
+            className="object-cover"
+            sizes="(max-width: 768px) 100vw, 448px"
+            priority
+          />
+        </div>
+      )}
       <CardHeader className="space-y-2 pb-2 text-center">
         <CardTitle className="text-3xl font-semibold tracking-tight">Staff Login</CardTitle>
         <CardDescription className="text-base">

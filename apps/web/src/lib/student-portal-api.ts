@@ -110,6 +110,7 @@ export interface Invoice {
   status: string;
   createdAt: string;
   payments: { id: string; amount: number; method: string; ref: string | null; paidAt: string }[];
+  installments?: { seq: number; amount: number; dueDate: string }[];
 }
 
 export interface NotificationItem {
@@ -130,7 +131,7 @@ export const getMyAssignments = () =>
 export const getAssignmentDetail = (id: string) =>
   api<AssignmentDetail>(`/api/v1/students/me/assignments/${id}`);
 export const getMyResults = () =>
-  api<{ studentId: string; results: ResultItem[] }>('/api/v1/students/me/results');
+  api<{ studentId: string; results: ResultItem[]; withheld?: boolean; message?: string }>('/api/v1/students/me/results');
 
 export interface MyExamMark {
   examId: string;
@@ -156,9 +157,9 @@ export interface MyAssessmentItem {
   maxMarks: number;
 }
 export const getMyExamMarks = () =>
-  api<{ studentId: string; courses: MyExamMarksCourse[]; assessmentItems: MyAssessmentItem[] }>('/api/v1/students/me/exam-marks');
+  api<{ studentId: string; courses: MyExamMarksCourse[]; assessmentItems: MyAssessmentItem[]; withheld?: boolean; message?: string }>('/api/v1/students/me/exam-marks');
 export const getMyTranscript = () =>
-  api<{ studentId: string; name: string; program: string | null; gpa: string; totalCredits: number; results: ResultItem[] }>(
+  api<{ studentId: string; name: string; program: string | null; gpa: string; totalCredits: number; results: ResultItem[]; withheld?: boolean; message?: string }>(
     '/api/v1/students/me/transcript',
   );
 export const getMyFees = () =>

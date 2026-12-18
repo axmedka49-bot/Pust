@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { SemesterRegistrationService } from './semester-registration.service';
+import { FinanceService } from '../finance/finance.service';
 
 @Injectable()
 export class SemesterEnrollmentService {
@@ -10,6 +11,7 @@ export class SemesterEnrollmentService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly registrations: SemesterRegistrationService,
+    private readonly finance: FinanceService,
   ) {}
 
   private async ensureRefs(studentProfileId: string, semesterId: string) {
@@ -49,6 +51,7 @@ export class SemesterEnrollmentService {
       entityId: record.id,
       meta: { studentProfileId, semesterId },
     });
+    await this.finance.onWithdrawal(studentProfileId, semesterId, actorId).catch(() => undefined);
     return record;
   }
 

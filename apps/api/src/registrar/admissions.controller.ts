@@ -89,10 +89,4 @@ export class AdmissionsController {
     return this.admissions.reject(id, dto, actorId);
   }
 
-  @Post(':id/withdraw')
-  @Permissions(Permission.MANAGE_ADMISSIONS)
-  @ApiOperation({ summary: 'Withdraw an application' })
-  withdraw(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('id') actorId: string) {
-    return this.admissions.withdraw(id, actorId);
-  }
 }

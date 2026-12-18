@@ -9,8 +9,8 @@ import {
   updateTransfer,
   suspendStudent,
   revokeSuspension,
-  graduateStudent,
 } from '@/lib/students-api';
+import { graduateStudent } from '@/lib/registrar-api';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -206,11 +206,6 @@ export function AcademicTab({ studentId }: { studentId: string }) {
       </div>
     </div>
   );
-}
-
-async function graduateCall(studentId: string) {
-  const { graduateStudent } = await import('@/lib/students-api');
-  return graduateStudent(studentId, {});
 }
 
 function addDays(iso: string, days: number): string {

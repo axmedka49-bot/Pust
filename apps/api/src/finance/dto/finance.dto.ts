@@ -7,13 +7,16 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Max,
   Min,
+  MinLength,
 } from 'class-validator';
 import {
   DiscountType,
   ExpenseCategory,
   ExpenseStatus,
   FeeApplyTo,
+  FeeStudentType,
   FeeType,
   InvoiceStatus,
   PaymentMethod,
@@ -49,39 +52,86 @@ export class CreateInvoiceDto {
   @IsOptional()
   @IsDateString()
   dueDate?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  semesterId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  feeStructureId?: string;
+
+  @ApiPropertyOptional({ description: 'Discount taken off the amount' })
+  @IsOptional()
+  @IsString()
+  discountId?: string;
+
+  @ApiPropertyOptional({ description: "The student's scholarship award taken off the amount" })
+  @IsOptional()
+  @IsString()
+  scholarshipId?: string;
+
+  @ApiPropertyOptional({ description: 'Pay in this many installments (1 = a single payment)' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  installments?: number;
+
+  @ApiPropertyOptional({ description: 'Months between installments', default: 1 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  intervalMonths?: number;
 }
 
-export class UpdateInvoiceDto {
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  item?: string;
+export class SplitInvoiceDto {
+  @ApiProperty({ description: 'Number of installments (1 puts it back to a single payment)' })
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  installments: number;
 
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  description?: string;
+  @ApiProperty({ description: 'Due date of the first installment' })
+  @IsDateString()
+  firstDueDate: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ default: 1 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  intervalMonths?: number;
+}
+
+export class ReversePaymentDto {
+  @ApiProperty({ example: 'Recorded against the wrong student' })
+  @IsString()
+  @MinLength(3)
+  reason: string;
+}
+
+export class ApplyCreditDto {
+  @ApiPropertyOptional({ description: 'Defaults to as much credit as the invoice can take' })
   @IsOptional()
   @IsNumber()
   @Min(0.01)
   amount?: number;
+}
 
-  @ApiPropertyOptional({ enum: FeeType })
-  @IsOptional()
-  @IsEnum(FeeType)
-  feeType?: FeeType;
+export class RefundCreditDto {
+  @ApiProperty()
+  @IsNumber()
+  @Min(0.01)
+  amount: number;
 
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsDateString()
-  dueDate?: string;
-
-  @ApiPropertyOptional({ enum: InvoiceStatus })
-  @IsOptional()
-  @IsEnum(InvoiceStatus)
-  status?: InvoiceStatus;
+  @ApiProperty({ example: 'Withdrew before the semester started' })
+  @IsString()
+  @MinLength(3)
+  reason: string;
 }
 
 export class RecordPaymentDto {
@@ -103,7 +153,31 @@ export class RecordPaymentDto {
 
 // ------------------------------------------------------------- Fee structure
 
-export class CreateFeeStructureDto {
+/** Narrowing on top of applyTo: which year, semester, batch or kind of student a fee is charged to. */
+export class FeeScopeFields {
+  @ApiPropertyOptional({ description: 'Only charged in semesters of this academic year' })
+  @IsOptional()
+  @IsString()
+  academicYearId?: string;
+
+  @ApiPropertyOptional({ description: 'Only charged in this semester of the year (1 = first)' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  semesterNumber?: number;
+
+  @ApiPropertyOptional({ description: 'Only charged to students of this batch' })
+  @IsOptional()
+  @IsString()
+  batchId?: string;
+
+  @ApiPropertyOptional({ enum: FeeStudentType, default: FeeStudentType.ALL })
+  @IsOptional()
+  @IsEnum(FeeStudentType)
+  studentType?: FeeStudentType;
+}
+
+export class CreateFeeStructureDto extends FeeScopeFields {
   @ApiProperty({ example: 'TUITION-BSC-CS' })
   @IsString()
   code: string;
@@ -168,7 +242,7 @@ export class CreateFeeStructureDto {
   active?: boolean;
 }
 
-export class UpdateFeeStructureDto {
+export class UpdateFeeStructureDto extends FeeScopeFields {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
@@ -237,56 +311,6 @@ export class UpdateFeeStructureDto {
 }
 
 // ------------------------------------------------------------------ Tuition
-
-export class CreateTuitionDto {
-  @ApiProperty()
-  @IsString()
-  studentProfileId: string;
-
-  @ApiProperty({ example: 'Spring 2026 tuition' })
-  @IsString()
-  item: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  description?: string;
-
-  @ApiProperty({ example: 45000 })
-  @IsNumber()
-  @Min(0.01)
-  amount: number;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  semesterId?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  feeStructureId?: string;
-
-  @ApiPropertyOptional({ example: 'student-award-or-scholarship-id' })
-  @IsOptional()
-  @IsString()
-  scholarshipId?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  discountId?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsDateString()
-  dueDate?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsBoolean()
-  generateInvoice?: boolean;
-}
 
 // --------------------------------------------------------------- Scholarships
 
@@ -500,6 +524,12 @@ export class CreateExpenseDto {
   @IsOptional()
   @IsDateString()
   paidAt?: string;
+}
+
+export class ExpenseStatusDto {
+  @ApiProperty({ enum: ExpenseStatus })
+  @IsEnum(ExpenseStatus)
+  status: ExpenseStatus;
 }
 
 export class UpdateExpenseDto {
@@ -746,8 +776,76 @@ export class BulkBillDto {
   @IsString()
   programId?: string;
 
-  @ApiPropertyOptional({ description: 'Due date for generated invoices' })
+  @ApiPropertyOptional({ description: 'Filter by batch (optional)' })
+  @IsOptional()
+  @IsString()
+  batchId?: string;
+
+  @ApiPropertyOptional({ description: 'Bill only these students (default: everyone eligible)', type: [String] })
+  @IsOptional()
+  @IsString({ each: true })
+  studentProfileIds?: string[];
+
+  @ApiPropertyOptional({ description: 'Due date for generated invoices (first installment when split)' })
   @IsOptional()
   @IsDateString()
   dueDate?: string;
+
+  @ApiPropertyOptional({ description: 'Pay in this many installments (1 = a single payment)' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  installments?: number;
+
+  @ApiPropertyOptional({ description: 'Months between installments', default: 1 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  intervalMonths?: number;
+}
+
+export class RefundInvoiceDto {
+  @ApiProperty({ description: 'Share of the amount paid that goes back to the student as credit', example: 50 })
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  refundPercent: number;
+
+  @ApiProperty({ example: 'Withdrew in week 2' })
+  @IsString()
+  @MinLength(3)
+  reason: string;
+}
+
+export class UpdateFinanceSettingsDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  autoBillOnRegistration?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  defaultInstallments?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(365)
+  dueDaysAfterRegistration?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  cancelOnWithdrawal?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  rebillOnProgramChange?: boolean;
 }

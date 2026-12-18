@@ -23,14 +23,14 @@ export function FinanceTab() {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat icon={<FileText className="h-4 w-4" />} label="Total billed" value={fmt(data.totalBilled)} />
+        <Stat icon={<FileText className="h-4 w-4" />} label="Invoiced" value={fmt(data.totalBilled)} />
         <Stat icon={<Banknote className="h-4 w-4" />} label="Collected" value={fmt(data.totalCollected)} tone="text-emerald-600" />
-        <Stat icon={<CircleDollarSign className="h-4 w-4" />} label="Outstanding" value={fmt(data.totalOutstanding)} tone="text-destructive" />
+        <Stat icon={<CircleDollarSign className="h-4 w-4" />} label="Still owed" value={fmt(data.totalOutstanding)} tone="text-destructive" />
         <Stat icon={<PiggyBank className="h-4 w-4" />} label="Collection rate" value={`${data.collectionRate}%`} sub={`${num(data.totalInvoices)} invoices`} />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <CardShell title="Billed vs collected" description="Per fee category." icon={<CircleDollarSign className="h-5 w-5" />}>
+        <CardShell title="Invoiced vs collected" description="For each kind of fee." icon={<CircleDollarSign className="h-5 w-5" />}>
           <div className="space-y-4">
             {data.byFeeType.map((r) => (
               <div key={r.feeType}>
@@ -40,14 +40,14 @@ export function FinanceTab() {
                 </div>
                 <Bar value={r.billed} max={maxBilled} tone="bg-primary" />
                 <div className="mt-1 text-xs text-muted-foreground">
-                  Outstanding: {fmt(r.outstanding)}
+                  Still owed: {fmt(r.outstanding)}
                 </div>
               </div>
             ))}
           </div>
         </CardShell>
 
-        <CardShell title="Invoice summary" description="Receivables health." icon={<FileText className="h-5 w-5" />}>
+        <CardShell title="Invoice status" description="How many invoices are paid, partly paid or late." icon={<FileText className="h-5 w-5" />}>
           <dl className="space-y-2 text-sm">
             <Row k="Total invoices" v={num(data.totalInvoices)} />
             <Row k="Paid" v={num(data.paidCount)} />

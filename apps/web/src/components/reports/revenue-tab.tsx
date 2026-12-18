@@ -25,13 +25,13 @@ export function RevenueTab() {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat icon={<Receipt className="h-4 w-4" />} label="Total billed" value={fmt(data.totalBilled)} />
+        <Stat icon={<Receipt className="h-4 w-4" />} label="Invoiced" value={fmt(data.totalBilled)} />
         <Stat icon={<Banknote className="h-4 w-4" />} label="Collected" value={fmt(data.totalCollected)} tone="text-emerald-600" />
-        <Stat icon={<CircleDollarSign className="h-4 w-4" />} label="Outstanding" value={fmt(data.totalOutstanding)} tone="text-destructive" />
+        <Stat icon={<CircleDollarSign className="h-4 w-4" />} label="Still owed" value={fmt(data.totalOutstanding)} tone="text-destructive" />
         <Stat icon={<PiggyBank className="h-4 w-4" />} label="Collection rate" value={`${data.collectionRate}%`} sub={`${data.totalPayments} payments`} />
       </div>
 
-      <CardShell title="Revenue trend" description="Billed vs collected per month." icon={<AreaChart className="h-5 w-5" />}>
+      <CardShell title="Revenue trend" description="Invoiced vs collected each month." icon={<AreaChart className="h-5 w-5" />}>
         <TrendChart
           data={data.monthly}
           keys={[
@@ -43,7 +43,7 @@ export function RevenueTab() {
       </CardShell>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <CardShell title="Revenue by fee type" description="Billed and collected per category." icon={<AreaChart className="h-5 w-5" />}>
+        <CardShell title="Revenue by fee type" description="Invoiced and collected for each kind of fee." icon={<AreaChart className="h-5 w-5" />}>
           <div className="space-y-4">
             {data.byFeeType.map((r) => (
               <div key={r.feeType}>

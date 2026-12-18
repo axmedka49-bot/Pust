@@ -70,8 +70,6 @@ class WithdrawDto {
 }
 
 class PolicyDto {
-  @IsOptional() @IsBoolean() requireFinancialClearance?: boolean;
-  @IsOptional() @IsNumber() @Min(0) allowedBalance?: number;
   @IsOptional() @IsBoolean() enforceRegistrationWindow?: boolean;
   @IsOptional() @IsBoolean() requireBatch?: boolean;
   @IsOptional() @IsNumber() @Min(0) retakeFlatFee?: number;

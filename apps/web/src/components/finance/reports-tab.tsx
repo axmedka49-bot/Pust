@@ -54,14 +54,14 @@ export function ReportsTab() {
   return (
     <div className="space-y-6">
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat icon={<Wallet className="h-4 w-4" />} label="Collected (income)" value={fmt(data.summary.totalCollected)} tone="text-emerald-600" />
+        <Stat icon={<Wallet className="h-4 w-4" />} label="Collected" value={fmt(data.summary.totalCollected)} tone="text-emerald-600" />
         <Stat icon={<TrendingDown className="h-4 w-4" />} label="Expenses paid" value={fmt(data.expenses.paid)} tone="text-destructive" />
-        <Stat icon={<PiggyBank className="h-4 w-4" />} label="Net income" value={fmt(data.netIncome)} tone={data.netIncome >= 0 ? 'text-emerald-600' : 'text-destructive'} />
-        <Stat icon={<TrendingUp className="h-4 w-4" />} label="Outstanding receivables" value={fmt(data.summary.totalOutstanding)} tone="text-destructive" />
+        <Stat icon={<PiggyBank className="h-4 w-4" />} label="Collected less expenses" value={fmt(data.netIncome)} tone={data.netIncome >= 0 ? 'text-emerald-600' : 'text-destructive'} />
+        <Stat icon={<TrendingUp className="h-4 w-4" />} label="Still owed by students" value={fmt(data.summary.totalOutstanding)} tone="text-destructive" />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <CardShell title="Revenue by fee type" description="Billed vs collected, split by fee category." icon={<BarChart3 className="h-5 w-5" />}>
+        <CardShell title="Fees by type" description="Invoiced and collected for each kind of fee." icon={<BarChart3 className="h-5 w-5" />}>
           <div className="space-y-4">
             {data.revenue.rows.map((r) => (
               <div key={r.feeType}>
@@ -91,30 +91,19 @@ export function ReportsTab() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-3">
-        <CardShell title="Tuition summary" icon={<Wallet className="h-5 w-5" />}>
+        <CardShell title="Billing summary" description="Cancelled invoices are left out." icon={<Wallet className="h-5 w-5" />}>
           <dl className="space-y-2 text-sm">
-            <Row k="Billed" v={fmt(data.tuition.billed)} />
-            <Row k="Discounts applied" v={`-${fmt(data.tuition.discounts)}`} tone="text-emerald-600" />
-            <Row k="Scholarships applied" v={`-${fmt(data.tuition.scholarships)}`} tone="text-emerald-600" />
-            <Row k="Net billed" v={fmt(data.tuition.net)} />
-            <Row k="Collected" v={fmt(data.tuition.collected)} />
+            <Row k="Fees before aid" v={fmt(data.billing.billed)} />
+            <Row k="Discounts" v={`-${fmt(data.billing.discounts)}`} tone="text-emerald-600" />
+            <Row k="Scholarships" v={`-${fmt(data.billing.scholarships)}`} tone="text-emerald-600" />
+            <Row k="Invoiced (after aid)" v={fmt(data.billing.net)} />
+            <Row k="Collected" v={fmt(data.billing.collected)} />
             <Row k="Active scholarships" v={String(data.activeScholarships)} />
             <Row k="Active discounts" v={String(data.activeDiscounts)} />
           </dl>
         </CardShell>
 
-        <CardShell title="Payroll summary" icon={<TrendingDown className="h-5 w-5" />}>
-          <dl className="space-y-2 text-sm">
-            <Row k="Runs created" v={String(data.payroll.totalRuns)} />
-            <Row k="Runs paid" v={String(data.payroll.paidRuns)} />
-            <Row k="Gross payroll" v={fmt(data.payroll.totalGross)} />
-            <Row k="Deductions" v={`-${fmt(data.payroll.totalDeductions)}`} />
-            <Row k="Net payroll" v={fmt(data.payroll.totalNet)} />
-            <Row k="Net paid out" v={fmt(data.payroll.paidNet)} />
-          </dl>
-        </CardShell>
-
-        <CardShell title="Receivables" icon={<TrendingUp className="h-5 w-5" />}>
+        <CardShell title="Invoice status" icon={<TrendingUp className="h-5 w-5" />}>
           <dl className="space-y-2 text-sm">
             <Row k="Total invoices" v={String(data.summary.totalInvoices)} />
             <Row k="Paid" v={String(data.summary.paidCount)} />

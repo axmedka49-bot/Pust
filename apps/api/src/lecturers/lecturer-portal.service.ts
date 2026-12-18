@@ -695,6 +695,26 @@ export class LecturerPortalService {
     return { courses: await programCourses(this.prisma, programId, courseIds) };
   }
 
+  /**
+   * The semester a lecturer enters marks for: the one they are assigned to this course in,
+   * preferring a current one. Several semesters can be marked active at once, so "the active
+   * semester" alone is not a reliable answer.
+   */
+  private async semesterForMarks(userId: string, courseId: string) {
+    const assigned = await this.prisma.courseAssignment.findMany({
+      where: { lecturerId: userId, courseId },
+      select: { semester: { select: { id: true, name: true, code: true, isActive: true, startDate: true } } },
+    });
+    const semesters = assigned.map((a) => a.semester).sort((a, b) => b.startDate.getTime() - a.startDate.getTime());
+    const chosen = semesters.find((s) => s.isActive) ?? semesters[0];
+    if (chosen) return chosen;
+    return this.prisma.semester.findFirst({
+      where: { isActive: true },
+      orderBy: { startDate: 'desc' },
+      select: { id: true, name: true, code: true, isActive: true, startDate: true },
+    });
+  }
+
   async findOrCreateExamForProgram(query: { templateId: string; programId: string; courseId: string }, userId: string) {
     const template = await this.prisma.examTemplate.findUnique({ where: { id: query.templateId } });
     if (!template) throw new NotFoundException('Exam template not found');
@@ -709,8 +729,8 @@ export class LecturerPortalService {
 
     const component = (await components(this.prisma)).find((c) => c.templateId === template.id);
     if (!component) throw new BadRequestException('This assessment type is not in use. Ask the examination office');
-    const semester = await this.prisma.semester.findFirst({ where: { isActive: true } });
-    if (!semester) throw new BadRequestException('There is no active semester to enter marks for');
+    const semester = await this.semesterForMarks(userId, course.id);
+    if (!semester) throw new BadRequestException('There is no semester to enter marks for. Ask the registrar to assign you to the course');
     const exam = await ensureExam(this.prisma, course.id, semester.id, component, userId);
 
     const enrollments = await this.prisma.studentEnrollment.findMany({
@@ -730,6 +750,7 @@ export class LecturerPortalService {
       items: items.map((i) => ({ id: i.id, name: i.name, maxMarks: i.maxMarks })),
       assessmentMax: component.weight,
       exam: { id: exam.id, title: exam.title, type: exam.type, maxMarks: exam.maxMarks, status: exam.status },
+      semester: { id: semester.id, name: semester.name, code: semester.code },
       course: { id: course.id, code: course.code, title: course.title },
       program,
       roster: enrollments.map((e) => ({

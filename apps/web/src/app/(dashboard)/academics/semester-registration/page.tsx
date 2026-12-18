@@ -16,6 +16,8 @@ import { ConfirmDialog, type Confirmation } from '@/components/data/confirm-dial
 import { FormDialog } from '@/components/data/form-dialog';
 import { EmptyState, ErrorState, LoadingState } from '@/components/data/states';
 import { PolicyDialog } from '@/components/academics/registration/policy-dialog';
+import { ClearanceBadge } from '@/components/finance/clearance-badge';
+import type { ClearanceStatus } from '@/lib/finance-api';
 
 interface Candidate {
   id: string;
@@ -28,6 +30,7 @@ interface Candidate {
   registrationStatus: string | null;
   semesterNumber: number;
   balance: number;
+  clearance?: ClearanceStatus;
   issues: { message: string; overridable?: boolean }[];
   eligible: boolean;
 }
@@ -275,7 +278,10 @@ export default function SemesterRegistrationPage() {
                       <TableCell>{r.program ?? '—'}</TableCell>
                       <TableCell>{r.batch ? `${r.batch}${r.section ? ` / ${r.section}` : ''}` : '—'}</TableCell>
                       <TableCell>{r.semesterNumber}</TableCell>
-                      <TableCell>{r.balance ? r.balance.toFixed(2) : '—'}</TableCell>
+                      <TableCell>
+                        {r.clearance ? <ClearanceBadge status={r.clearance} /> : null}
+                        {r.balance ? <div className="text-xs text-muted-foreground">{r.balance.toFixed(2)} owed</div> : null}
+                      </TableCell>
                       <TableCell>
                         {registeredNow ? (
                           <Badge variant="secondary">{r.registrationStatus === 'COMPLETED' ? 'Completed' : 'Registered'}</Badge>

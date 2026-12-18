@@ -20,6 +20,14 @@ export const Permission = {
   // Finance
   MANAGE_FINANCE: 'finance.manage',
   MANAGE_PAYROLL: 'finance.payroll.manage',
+  /** Taking payments and cancelling invoices: the cashier's work. */
+  RECORD_PAYMENTS: 'finance.payments.record',
+  /** Undoing a payment and refunding student credit. */
+  REVERSE_PAYMENTS: 'finance.payments.reverse',
+  /** Setting clearance rules and granting exemptions, sponsorships and holds. */
+  MANAGE_CLEARANCE: 'finance.clearance.manage',
+  /** Approving, paying and rejecting expenses. */
+  APPROVE_EXPENSES: 'finance.expenses.approve',
 
   // HR
   MANAGE_HR: 'hr.manage',
@@ -61,6 +69,7 @@ export const ROLE_PERMISSIONS: Record<RoleKey, readonly PermissionKey[]> = {
 
   [RoleKey.INSTITUTION_ADMIN]: [
     Permission.MANAGE_CAMPUSES,
+    Permission.MANAGE_SYSTEM_SETTINGS,
     Permission.MANAGE_USERS,
     Permission.MANAGE_ROLES,
     Permission.VIEW_ANALYTICS,
@@ -75,6 +84,10 @@ export const ROLE_PERMISSIONS: Record<RoleKey, readonly PermissionKey[]> = {
     Permission.MANAGE_EXAM_OFFICE,
     Permission.MANAGE_ASSIGNMENTS,
     Permission.MANAGE_FINANCE,
+    Permission.RECORD_PAYMENTS,
+    Permission.REVERSE_PAYMENTS,
+    Permission.MANAGE_CLEARANCE,
+    Permission.APPROVE_EXPENSES,
     Permission.MANAGE_HR,
     Permission.MANAGE_PAYROLL,
     Permission.VIEW_AUDIT_LOGS,
@@ -102,6 +115,10 @@ export const ROLE_PERMISSIONS: Record<RoleKey, readonly PermissionKey[]> = {
 
   [RoleKey.FINANCE_OFFICER]: [
     Permission.MANAGE_FINANCE,
+    Permission.RECORD_PAYMENTS,
+    Permission.REVERSE_PAYMENTS,
+    Permission.MANAGE_CLEARANCE,
+    Permission.APPROVE_EXPENSES,
     Permission.MANAGE_PAYROLL,
     Permission.VIEW_REPORTS,
     Permission.VIEW_FINANCE_REPORTS,

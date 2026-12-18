@@ -140,9 +140,6 @@ export const listStudents = (params: {
 export const getStudent = (id: string) =>
   api<StudentDetail>(`/api/v1/students/${id}`);
 
-export const createStudent = (body: Record<string, unknown>) =>
-  api<StudentDetail>('/api/v1/students', { method: 'POST', body });
-
 export const updateStudent = (id: string, body: Record<string, unknown>) =>
   api<StudentDetail>(`/api/v1/students/${id}`, { method: 'PATCH', body });
 
@@ -178,9 +175,6 @@ export const suspendStudent = (id: string, body: Record<string, unknown>) =>
 
 export const revokeSuspension = (id: string, suspensionId: string) =>
   api<{ revoked: boolean }>(`/api/v1/students/${id}/suspensions/${suspensionId}/revoke`, { method: 'POST' });
-
-export const graduateStudent = (id: string, body: Record<string, unknown>) =>
-  api<StudentGraduation>(`/api/v1/students/${id}/graduate`, { method: 'POST', body });
 
 const ACCESS_KEY = 'erp_access';
 

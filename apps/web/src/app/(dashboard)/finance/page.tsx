@@ -7,28 +7,31 @@ import { financeSummary } from '@/lib/finance-api';
 import { PageHeading } from '@/components/page-heading';
 import { Card, CardContent } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { BillingTab } from '@/components/finance/billing-tab';
+import { AidTab } from '@/components/finance/aid-tab';
+import { ClearanceTab } from '@/components/finance/clearance-tab';
 import { FeeStructureTab } from '@/components/finance/fee-structure-tab';
-import { TuitionTab } from '@/components/finance/tuition-tab';
-import { InvoicesTab } from '@/components/finance/invoices-tab';
-import { PaymentsTab } from '@/components/finance/payments-tab';
-import { ScholarshipsTab } from '@/components/finance/scholarships-tab';
-import { DiscountsTab } from '@/components/finance/discounts-tab';
-import { PayrollTab } from '@/components/finance/payroll-tab';
 import { ExpensesTab } from '@/components/finance/expenses-tab';
-import { ReportsTab } from '@/components/finance/reports-tab';
+import { FinanceReportsTab } from '@/components/finance/finance-reports-tab';
 import { fmt } from '@/components/finance/shared';
 
 const TABS = [
-  { value: 'fee-structure', label: 'Fee Structure' },
-  { value: 'tuition', label: 'Tuition' },
-  { value: 'invoices', label: 'Invoices' },
-  { value: 'payments', label: 'Payments' },
-  { value: 'scholarships', label: 'Scholarships' },
-  { value: 'discounts', label: 'Discounts' },
-  { value: 'payroll', label: 'Payroll' },
+  { value: 'billing', label: 'Invoices & Payments' },
+  { value: 'aid', label: 'Scholarships & Discounts' },
+  { value: 'clearance', label: 'Clearance' },
   { value: 'expenses', label: 'Expenses' },
   { value: 'reports', label: 'Financial Reports' },
+  { value: 'fee-structure', label: 'Fee Structure' },
 ];
+
+/** Older links used one tab per page; they now land on the merged tab. */
+const LEGACY: Record<string, string> = {
+  invoices: 'billing',
+  payments: 'billing',
+  tuition: 'billing',
+  scholarships: 'aid',
+  discounts: 'aid',
+};
 
 function Stat({ label, value, tone }: { label: string; value?: string; tone?: string }) {
   return (
@@ -51,7 +54,8 @@ export default function FinancePage() {
 
 function FinanceHub() {
   const sp = useSearchParams();
-  const [tab, setTab] = useState(sp.get('tab') ?? 'fee-structure');
+  const requested = sp.get('tab') ?? 'billing';
+  const [tab, setTab] = useState(LEGACY[requested] ?? requested);
 
   const summary = useQuery({ queryKey: ['finance-summary'], queryFn: financeSummary });
 
@@ -59,15 +63,14 @@ function FinanceHub() {
     <div className="space-y-6">
       <PageHeading
         title="Finance"
-        description="Fee structures, tuition, invoices, payments, scholarships, discounts, payroll, expenses and reports."
+        description="Invoices and payments, scholarships and discounts, clearance, expenses, reports and fee structures."
         backHref="/dashboard"
-        backLabel="Dashboard"
       />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label="Total billed" value={summary.data ? fmt(summary.data.totalBilled) : undefined} />
+        <Stat label="Invoiced" value={summary.data ? fmt(summary.data.totalBilled) : undefined} />
         <Stat label="Collected" value={summary.data ? fmt(summary.data.totalCollected) : undefined} tone="text-emerald-600" />
-        <Stat label="Outstanding" value={summary.data ? fmt(summary.data.totalOutstanding) : undefined} tone="text-destructive" />
+        <Stat label="Still owed" value={summary.data ? fmt(summary.data.totalOutstanding) : undefined} tone="text-destructive" />
         <Stat label="Overdue invoices" value={summary.data ? String(summary.data.overdueCount) : undefined} tone="text-destructive" />
       </div>
 
@@ -82,32 +85,23 @@ function FinanceHub() {
           </TabsList>
         </div>
 
-        <TabsContent value="fee-structure">
-          <FeeStructureTab />
+        <TabsContent value="billing">
+          <BillingTab initial={requested === 'payments' ? 'payments' : 'invoices'} />
         </TabsContent>
-        <TabsContent value="tuition">
-          <TuitionTab />
+        <TabsContent value="aid">
+          <AidTab />
         </TabsContent>
-        <TabsContent value="invoices">
-          <InvoicesTab />
-        </TabsContent>
-        <TabsContent value="payments">
-          <PaymentsTab />
-        </TabsContent>
-        <TabsContent value="scholarships">
-          <ScholarshipsTab />
-        </TabsContent>
-        <TabsContent value="discounts">
-          <DiscountsTab />
-        </TabsContent>
-        <TabsContent value="payroll">
-          <PayrollTab />
+        <TabsContent value="clearance">
+          <ClearanceTab />
         </TabsContent>
         <TabsContent value="expenses">
           <ExpensesTab />
         </TabsContent>
         <TabsContent value="reports">
-          <ReportsTab />
+          <FinanceReportsTab />
+        </TabsContent>
+        <TabsContent value="fee-structure">
+          <FeeStructureTab />
         </TabsContent>
       </Tabs>
     </div>

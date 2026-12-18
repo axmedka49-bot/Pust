@@ -18,11 +18,8 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import {
   AddDocumentDto,
   AddGuardianDto,
-  AlumniDto,
-  CreateStudentDto,
   CreateSuspendDto,
   CreateTransferDto,
-  GraduateDto,
   UpdateStudentDto,
   UpdateTransferDto,
   UpsertMedicalDto,
@@ -76,13 +73,6 @@ export class StudentsController {
       page: page ? Number(page) : undefined,
       limit: limit ? Number(limit) : undefined,
     });
-  }
-
-  @Post()
-  @Permissions(Permission.MANAGE_STUDENT_RECORDS)
-  @ApiOperation({ summary: 'Create a student profile from a user account' })
-  create(@Body() dto: CreateStudentDto, @CurrentUser('id') actorId: string) {
-    return this.studentsService.create(dto, actorId);
   }
 
   @Get(':id')
@@ -221,26 +211,4 @@ export class StudentsController {
     return this.studentsService.revokeSuspension(id, suspensionId, actorId);
   }
 
-  // ---- Graduation / Alumni ----
-  @Post(':id/graduate')
-  @Permissions(Permission.MANAGE_STUDENT_RECORDS)
-  @ApiOperation({ summary: 'Graduate a student (creates graduation record)' })
-  graduate(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: GraduateDto,
-    @CurrentUser('id') actorId: string,
-  ) {
-    return this.studentsService.graduate(id, dto, actorId);
-  }
-
-  @Put(':id/alumni')
-  @Permissions(Permission.MANAGE_STUDENT_RECORDS)
-  @ApiOperation({ summary: 'Create or update alumni information' })
-  upsertAlumni(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: AlumniDto,
-    @CurrentUser('id') actorId: string,
-  ) {
-    return this.studentsService.upsertAlumni(id, dto, actorId);
-  }
 }

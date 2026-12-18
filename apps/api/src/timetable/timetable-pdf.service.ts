@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import PDFDocument from 'pdfkit';
+import { PrismaService } from '../prisma/prisma.service';
+import { loadBrand, pdfLetterhead } from '../settings/document-brand';
 import { TimetableViewService, ViewFilters } from './timetable.service';
 
 const COLUMNS = [
@@ -13,11 +15,15 @@ const ROW = 18;
 
 @Injectable()
 export class TimetablePdfService {
-  constructor(private readonly views: TimetableViewService) {}
+  constructor(
+    private readonly views: TimetableViewService,
+    private readonly prisma: PrismaService,
+  ) {}
 
   /** The weekly view as a list per day, so parallel classes are never left out. */
   async weeklyPdf(filters: ViewFilters): Promise<Buffer> {
     const { semester, days } = await this.views.weekly(filters);
+    const brand = await loadBrand(this.prisma);
     return new Promise<Buffer>((resolve, reject) => {
       const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 30 });
       const chunks: Buffer[] = [];
@@ -25,6 +31,7 @@ export class TimetablePdfService {
       doc.on('end', () => resolve(Buffer.concat(chunks)));
       doc.on('error', reject);
 
+      pdfLetterhead(doc, brand);
       doc.fontSize(16).fillColor('#111827').text(`Weekly timetable${semester ? ` - ${semester.name}` : ''}`, { align: 'center' });
       doc.fontSize(8).fillColor('#6b7280').text(`Generated ${new Date().toLocaleString()}`, { align: 'center' });
       let y = doc.y + 12;

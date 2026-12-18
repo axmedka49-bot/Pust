@@ -110,6 +110,10 @@ export function createUser(data: {
   return api<RbacUser>('/api/v1/users', { method: 'POST', body: data });
 }
 
+export function resetUserPassword(userId: string, newPassword: string) {
+  return api<{ reset: boolean }>(`/api/v1/users/${userId}/reset-password`, { method: 'POST', body: { newPassword } });
+}
+
 export function updateUser(
   userId: string,
   data: { firstName?: string; lastName?: string; status?: string; campusId?: string },

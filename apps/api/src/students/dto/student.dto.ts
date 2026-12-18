@@ -13,7 +13,6 @@ import {
   IsOptional,
   IsString,
   IsUUID,
-  Min,
 } from 'class-validator';
 import {
   DocumentCategory,
@@ -21,57 +20,6 @@ import {
   StudentStatus,
   TransferStatus,
 } from '@prisma/client';
-
-export class CreateStudentDto {
-  @ApiProperty({ description: 'ID of the user account to associate' })
-  @IsUUID()
-  userId: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  campusId?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsDateString()
-  dateOfBirth?: string;
-
-  @ApiPropertyOptional({ enum: StudentGender, default: StudentGender.NOT_SPECIFIED })
-  @IsOptional()
-  @IsEnum(StudentGender)
-  gender?: StudentGender;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  nationalId?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  phone?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  address?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  program?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  department?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsDateString()
-  enrollmentDate?: string;
-}
 
 export class UpdateStudentDto {
   @ApiPropertyOptional()
@@ -284,58 +232,4 @@ export class CreateSuspendDto {
   @IsOptional()
   @IsDateString()
   endDate?: string;
-}
-
-export class GraduateDto {
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  degree?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  classification?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsDateString()
-  ceremonyDate?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsDateString()
-  awardDate?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  notes?: string;
-}
-
-export class AlumniDto {
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  currentEmployer?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  position?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsEmail()
-  alumniEmail?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  linkedin?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  phone?: string;
 }
