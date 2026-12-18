@@ -9,6 +9,7 @@ COPY apps/web/package.json apps/web/
 RUN npm install
 
 COPY packages/shared packages/shared
+RUN npm run build -w @university-erp/shared
 COPY apps/web apps/web
 
 ENV NEXT_TELEMETRY_DISABLED=1
@@ -25,6 +26,7 @@ COPY --from=builder /app/apps/web/public ./apps/web/public
 COPY --from=builder --chown=nextjs:nodejs /app/apps/web/.next ./apps/web/.next
 COPY --from=builder /app/apps/web/package.json ./apps/web/package.json
 COPY --from=builder /app/apps/web/next.config.js ./apps/web/next.config.js
+COPY --from=builder /app/packages/shared ./packages/shared
 COPY --from=builder /app/node_modules ./node_modules
 
 USER nextjs
