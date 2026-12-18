@@ -63,6 +63,13 @@ export class GraduationService {
       data: { status: StudentStatus.GRADUATED },
     });
 
+    // A graduate joins the alumni list, so it is not left empty.
+    await this.prisma.studentAlumni.upsert({
+      where: { studentProfileId },
+      update: {},
+      create: { studentProfileId },
+    });
+
     await this.audit.record({
       userId: actorId,
       action: 'registrar.graduate',

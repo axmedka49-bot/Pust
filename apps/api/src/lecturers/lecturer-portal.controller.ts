@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permission } from '@university-erp/shared';
 import { LecturerPortalService } from './lecturer-portal.service';
@@ -192,6 +192,9 @@ export class LecturerPortalController {
     @Query('courseId') courseId: string,
     @CurrentUser('id') userId: string,
   ) {
+    if (!templateId || !programId || !courseId) {
+      throw new BadRequestException('templateId, programId and courseId are required');
+    }
     return this.portal.findOrCreateExamForProgram({ templateId, programId, courseId }, userId);
   }
 
