@@ -5,6 +5,7 @@ import { BookOpen } from 'lucide-react';
 import { getMyCourses } from '@/lib/student-portal-api';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { CurrentSemesterBadge } from '@/components/current-semester-badge';
 import { PageHeading } from '@/components/page-heading';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -22,6 +23,7 @@ export default function StudentCoursesPage() {
         description="Courses enrolled for the current semester."
         backHref="/student"
         backLabel="Dashboard"
+        actions={<CurrentSemesterBadge />}
       />
 
       <Card>

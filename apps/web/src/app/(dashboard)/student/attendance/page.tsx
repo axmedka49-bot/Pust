@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { CurrentSemesterBadge } from '@/components/current-semester-badge';
 import { PageHeading } from '@/components/page-heading';
 
 function statusVariant(s: string): 'default' | 'secondary' | 'destructive' | 'outline' {
@@ -47,6 +48,7 @@ export default function StudentAttendancePage() {
         description="Your attendance by course and recent sessions."
         backHref="/student"
         backLabel="Dashboard"
+        actions={<CurrentSemesterBadge />}
       />
 
       <div className="flex flex-wrap items-end gap-3">

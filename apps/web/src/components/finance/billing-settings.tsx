@@ -26,7 +26,7 @@ export function BillingSettings() {
   return (
     <CardShell title="Automatic billing" description="What happens by itself, so finance does not have to remember." icon={<Settings2 className="h-5 w-5" />}>
       <div className="grid gap-5 lg:grid-cols-3">
-        {toggle('autoBillOnRegistration', 'Bill when a student registers', 'As soon as a student is registered for a semester, they are billed from the fee structures. Students already billed are skipped.')}
+        {toggle('autoBillOnRegistration', 'Bill when a student registers', 'As soon as a student is registered for a semester, they are billed from the fee structures. Fees a student already has for the semester are not billed twice.')}
         {toggle('cancelOnWithdrawal', 'Cancel unpaid fees on withdrawal', 'When a student withdraws from a semester, their unpaid invoices for it are cancelled. Paid ones wait for you under "Withdrawals to review".')}
         {toggle('rebillOnProgramChange', 'Re-issue fees on program change', 'When a student changes program, unpaid fees for their registered semesters are cancelled and issued again from the new program. If money was already paid, it is left for you to review.')}
       </div>

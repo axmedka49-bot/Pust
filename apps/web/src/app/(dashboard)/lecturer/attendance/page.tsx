@@ -176,6 +176,11 @@ export default function AttendancePage() {
                       <TableCell className="font-mono text-xs text-muted-foreground">{s.studentId}</TableCell>
                       <TableCell className="font-medium">{s.name}</TableCell>
                       <TableCell>
+                        {s.blocked ? (
+                          <span className="text-xs text-destructive">
+                            Attendance stopped — fees unpaid. Not recorded until finance clears the student.
+                          </span>
+                        ) : (
                         <div className="flex flex-wrap gap-1.5">
                           {STATUS_KEYS.map((k) => (
                             <button
@@ -190,6 +195,7 @@ export default function AttendancePage() {
                             </button>
                           ))}
                         </div>
+                        )}
                       </TableCell>
                     </TableRow>
                   );

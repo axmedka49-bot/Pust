@@ -20,6 +20,8 @@ import { Permission } from '@university-erp/shared';
 import { useAuth } from '@/lib/auth-context';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { StatusBadge, CardShell, TableShell, TitleCase, fmt, selectCls } from './shared';
 import { TableRow, TableCell } from '@/components/ui/table';
 
@@ -93,6 +95,7 @@ export function InvoicesTab() {
 
 function InvoiceRow({ inv, onPay, onPreview, cancel }: { inv: Invoice; onPay: () => void; onPreview: () => void; cancel: { mutate: (id: string) => void; isPending: boolean } }) {
   const [open, setOpen] = useState(false);
+  const [confirmCancel, setConfirmCancel] = useState(false);
 
   const mayRecord = (useAuth().user?.permissions ?? []).includes(Permission.RECORD_PAYMENTS);
   const outstanding = inv.amount - inv.paidAmount;
@@ -128,8 +131,8 @@ function InvoiceRow({ inv, onPay, onPreview, cancel }: { inv: Invoice; onPay: ()
               <Eye className="h-4 w-4" /> Preview
             </Button>
             {canPay ? (
-              <Button variant="outline" size="sm" onClick={() => setOpen((v) => !v)}>
-                <CircleDollarSign className="h-4 w-4" /> {open ? 'Close' : 'Pay'}
+              <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+                <CircleDollarSign className="h-4 w-4" /> Pay
               </Button>
             ) : null}
             {mayRefund ? (
@@ -138,7 +141,7 @@ function InvoiceRow({ inv, onPay, onPreview, cancel }: { inv: Invoice; onPay: ()
               </Button>
             ) : null}
             {mayRecord && inv.status !== 'PAID' && inv.status !== 'CANCELLED' && inv.paidAmount <= 0 ? (
-              <Button variant="ghost" size="sm" onClick={() => cancel.mutate(inv.id)} disabled={cancel.isPending}>
+              <Button variant="ghost" size="sm" onClick={() => setConfirmCancel(true)} disabled={cancel.isPending} title="Cancel invoice">
                 <Ban className="h-4 w-4 text-destructive" />
               </Button>
             ) : null}
@@ -152,14 +155,28 @@ function InvoiceRow({ inv, onPay, onPreview, cancel }: { inv: Invoice; onPay: ()
           </TableCell>
         </TableRow>
       ) : null}
-      {open && canPay ? (
-        <TableRow>
-          <TableCell colSpan={7} className="bg-muted/40">
-            <PayForm inv={inv} onDone={() => { setOpen(false); onPay(); }} />
-            <InstallmentPanel inv={inv} />
-          </TableCell>
-        </TableRow>
-      ) : null}
+      <Dialog open={open && canPay} onOpenChange={setOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Record payment</DialogTitle>
+            <DialogDescription>
+              {inv.studentProfile.user.firstName} {inv.studentProfile.user.lastName} · {inv.item} ({inv.number}) · balance {fmt(outstanding)}
+            </DialogDescription>
+          </DialogHeader>
+          <PayForm inv={inv} onDone={() => { setOpen(false); onPay(); }} />
+          <InstallmentPanel inv={inv} />
+        </DialogContent>
+      </Dialog>
+      <ConfirmDialog
+        open={confirmCancel}
+        title="Cancel this invoice?"
+        description={`${inv.item} (${inv.number}) for ${inv.studentProfile.user.firstName} ${inv.studentProfile.user.lastName} will be cancelled. This cannot be undone.`}
+        confirmLabel="Yes, cancel invoice"
+        cancelLabel="No, keep it"
+        pending={cancel.isPending}
+        onClose={() => setConfirmCancel(false)}
+        onConfirm={() => { cancel.mutate(inv.id); setConfirmCancel(false); }}
+      />
     </>
   );
 }

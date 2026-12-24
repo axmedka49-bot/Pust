@@ -43,7 +43,7 @@ export default function LecturerCoursesPage() {
                 <s.icon className="h-5 w-5 text-primary" />
               </div>
               <div>
-                <p className="text-2xl font-semibold">{isLoading ? <Skeleton className="h-6 w-12" /> : s.value}</p>
+                <div className="text-2xl font-semibold">{isLoading ? <Skeleton className="h-6 w-12" /> : s.value}</div>
                 <p className="text-xs text-muted-foreground">{s.label}</p>
               </div>
             </CardContent>

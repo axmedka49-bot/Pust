@@ -54,6 +54,8 @@ export interface AttendanceStudent {
   studentId: string;
   name: string;
   status: string | null;
+  /** Finance has stopped attendance for this student (unpaid fees). */
+  blocked?: boolean;
 }
 
 export interface AttendanceView {
@@ -69,6 +71,8 @@ export interface AttendanceView {
 export interface SaveAttendanceResult {
   ok: boolean;
   saved: number;
+  /** Students left out because finance stopped their attendance. */
+  skipped?: number;
   summary: Record<string, number>;
 }
 
@@ -384,8 +388,15 @@ export const getMessageThread = (studentProfileId: string) =>
   api<{ student: { studentProfileId: string; studentId: string; name: string }; messages: ThreadMessage[] }>(
     `/api/v1/lecturers/me/messages/${studentProfileId}`,
   );
-export const sendLecturerMessage = (payload: { studentProfileId: string; subject?: string; body: string }) =>
-  api<ThreadMessage>('/api/v1/lecturers/me/messages', { method: 'POST', body: payload });
+/** Give a studentProfileId for one student, or a courseId and/or semesterId for a whole group. */
+export const sendLecturerMessage = (payload: {
+  studentProfileId?: string;
+  courseId?: string;
+  semesterId?: string;
+  subject?: string;
+  body: string;
+}) =>
+  api<{ sent: number }>('/api/v1/lecturers/me/messages', { method: 'POST', body: payload });
 
 const ACCESS_KEY = 'erp_access';
 

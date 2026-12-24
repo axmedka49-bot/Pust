@@ -7,6 +7,7 @@ import {
   getLecturerMessages,
   getMessageThread,
   getMessageRecipients,
+  getLecturerAssignmentSemesters,
   sendLecturerMessage,
 } from '@/lib/lecturer-api';
 import { PageHeading } from '@/components/page-heading';
@@ -21,7 +22,12 @@ export default function MessagingPage() {
 
   const [activeProfile, setActiveProfile] = useState<string | null>(null);
   const [compose, setCompose] = useState(false);
+  const [mode, setMode] = useState<Mode>('student');
+  const [courseId, setCourseId] = useState('');
   const [recipient, setRecipient] = useState('');
+  const [notice, setNotice] = useState('');
+  const semesters = useQuery({ queryKey: ['lecturer-semesters'], queryFn: getLecturerAssignmentSemesters });
+  const semesterId = semesters.data?.data[0]?.id;
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
 
@@ -34,11 +40,14 @@ export default function MessagingPage() {
   const send = useMutation({
     mutationFn: () =>
       sendLecturerMessage({
-        studentProfileId: recipient,
+        ...(mode === 'student' ? { studentProfileId: recipient } : {}),
+        ...(mode === 'course' ? { courseId, semesterId } : {}),
+        ...(mode === 'semester' ? { semesterId } : {}),
         subject: subject || undefined,
         body,
       }),
-    onSuccess: () => {
+    onSuccess: (r) => {
+      setNotice(`Message sent to ${r.sent} student${r.sent === 1 ? '' : 's'}.`);
       qc.invalidateQueries({ queryKey: ['lecturer-conversations'] });
       if (activeProfile) qc.invalidateQueries({ queryKey: ['lecturer-thread', activeProfile] });
       setCompose(false);
@@ -46,6 +55,7 @@ export default function MessagingPage() {
       setSubject('');
       setBody('');
     },
+    onError: () => setNotice(''),
   });
 
   const conversationsList = conversations.data?.conversations ?? [];
@@ -64,7 +74,15 @@ export default function MessagingPage() {
         }
       />
 
+      {notice ? <p className="rounded-md border border-green-300 bg-green-50 p-3 text-sm text-green-900">{notice}</p> : null}
+      {send.isError ? <p className="text-sm text-destructive">{(send.error as Error).message}</p> : null}
+
       {compose ? <ComposeForm
+        mode={mode}
+        setMode={setMode}
+        courseId={courseId}
+        setCourseId={setCourseId}
+        semesterName={semesters.data?.data[0]?.name}
         recipient={recipient}
         setRecipient={setRecipient}
         subject={subject}
@@ -151,7 +169,14 @@ export default function MessagingPage() {
   );
 }
 
-function ComposeForm({ recipient, setRecipient, subject, setSubject, body, setBody, onSubmit, sending }: {
+type Mode = 'student' | 'course' | 'semester';
+
+function ComposeForm({ mode, setMode, courseId, setCourseId, semesterName, recipient, setRecipient, subject, setSubject, body, setBody, onSubmit, sending }: {
+  mode: Mode;
+  setMode: (v: Mode) => void;
+  courseId: string;
+  setCourseId: (v: string) => void;
+  semesterName?: string;
   recipient: string;
   setRecipient: (v: string) => void;
   subject: string;
@@ -173,35 +198,69 @@ function ComposeForm({ recipient, setRecipient, subject, setSubject, body, setBo
       <CardContent className="space-y-4 pt-6">
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <span className="text-xs font-medium text-muted-foreground">Recipient</span>
+            <span className="text-xs font-medium text-muted-foreground">Send to</span>
             <select
-              value={recipient}
-              onChange={(e) => setRecipient(e.target.value)}
+              value={mode}
+              onChange={(e) => setMode(e.target.value as Mode)}
               className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
             >
-              <option value="">Select student…</option>
-              {students.map((s) => (
-                <option key={s.studentProfileId} value={s.studentProfileId}>
-                  {s.name} ({s.studentId})
-                </option>
-              ))}
+              <option value="student">One student</option>
+              <option value="course">All students in a course</option>
+              <option value="semester">All my students this semester{semesterName ? ` (${semesterName})` : ''}</option>
             </select>
           </div>
-          <div className="space-y-1.5">
-            <span className="text-xs font-medium text-muted-foreground">Filter by course</span>
-            <select
-              value={courseFilter}
-              onChange={(e) => setCourseFilter(e.target.value)}
-              className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-            >
-              <option value="">All my students</option>
-              {(recipients.data?.courses ?? []).map((c) => (
-                <option key={c.courseId} value={c.courseId}>
-                  {c.code}
-                </option>
-              ))}
-            </select>
-          </div>
+          {mode === 'student' ? (
+            <div className="space-y-1.5">
+              <span className="text-xs font-medium text-muted-foreground">Student</span>
+              <div className="flex gap-2">
+                <select
+                  value={courseFilter}
+                  onChange={(e) => setCourseFilter(e.target.value)}
+                  aria-label="Filter by course"
+                  className="h-9 w-32 rounded-md border border-input bg-background px-2 text-sm"
+                >
+                  <option value="">All</option>
+                  {(recipients.data?.courses ?? []).map((c) => (
+                    <option key={c.courseId} value={c.courseId}>
+                      {c.code}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={recipient}
+                  onChange={(e) => setRecipient(e.target.value)}
+                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                >
+                  <option value="">Select student…</option>
+                  {students.map((s) => (
+                    <option key={s.studentProfileId} value={s.studentProfileId}>
+                      {s.name} ({s.studentId})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          ) : mode === 'course' ? (
+            <div className="space-y-1.5">
+              <span className="text-xs font-medium text-muted-foreground">Course</span>
+              <select
+                value={courseId}
+                onChange={(e) => setCourseId(e.target.value)}
+                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+              >
+                <option value="">Select course…</option>
+                {(recipients.data?.courses ?? []).map((c) => (
+                  <option key={c.courseId} value={c.courseId}>
+                    {c.code} ({c.students.length} students)
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <p className="self-end pb-2 text-sm text-muted-foreground">
+              {recipients.data?.students.length ?? 0} students across all your courses.
+            </p>
+          )}
         </div>
         <div className="space-y-1.5">
           <span className="text-xs font-medium text-muted-foreground">Subject</span>
@@ -224,7 +283,7 @@ function ComposeForm({ recipient, setRecipient, subject, setSubject, body, setBo
           />
         </div>
         <div className="flex items-center gap-3">
-          <Button onClick={onSubmit} disabled={!recipient || !body.trim() || sending}>
+          <Button onClick={onSubmit} disabled={(mode === 'student' ? !recipient : mode === 'course' ? !courseId : false) || !body.trim() || sending}>
             {sending ? 'Sending…' : (<><Send className="mr-2 h-4 w-4" /> Send</>)}
           </Button>
           <Button

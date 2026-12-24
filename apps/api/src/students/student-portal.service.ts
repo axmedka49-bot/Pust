@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import {
   BadRequestException,
   ForbiddenException,
@@ -17,6 +18,9 @@ interface AssignmentFile {
 import { bestAttempts, earnedCredits, gpa, publishedResults } from '../academics/results.util';
 
 import { transcriptPdf } from '../academics/transcript';
+
+/** Students only see courses they are enrolled in for the running (ACTIVE) semester. */
+const CURRENT_ENROLLMENT: Prisma.StudentEnrollmentWhereInput = { semesterRef: { status: 'ACTIVE' } };
 
 @Injectable()
 export class StudentPortalService {
@@ -38,7 +42,7 @@ export class StudentPortalService {
   async courses(userId: string) {
     const profile = await this.profileFor(userId);
     const enrollments = await this.prisma.studentEnrollment.findMany({
-      where: { studentProfileId: profile.id, status: { not: 'DROPPED' } },
+      where: { studentProfileId: profile.id, status: { not: 'DROPPED' }, ...CURRENT_ENROLLMENT },
       include: {
         course: {
           include: {
@@ -71,8 +75,21 @@ export class StudentPortalService {
 
   async attendance(userId: string) {
     const profile = await this.profileFor(userId);
+    // Only the running semester: its courses, from the day it started.
+    const current = await this.prisma.studentEnrollment.findMany({
+      where: { studentProfileId: profile.id, status: { not: 'DROPPED' }, ...CURRENT_ENROLLMENT },
+      select: { courseId: true, semesterRef: { select: { startDate: true } } },
+    });
+    const since = current.reduce<Date | null>(
+      (min, e) => (e.semesterRef && (!min || e.semesterRef.startDate < min) ? e.semesterRef.startDate : min),
+      null,
+    );
     const records = await this.prisma.attendanceRecord.findMany({
-      where: { studentProfileId: profile.id },
+      where: {
+        studentProfileId: profile.id,
+        courseId: { in: current.map((e) => e.courseId) },
+        ...(since ? { date: { gte: since } } : {}),
+      },
       include: { course: true },
       orderBy: { date: 'desc' },
     });
@@ -109,7 +126,7 @@ export class StudentPortalService {
   async assignments(userId: string) {
     const profile = await this.profileFor(userId);
     const enrollments = await this.prisma.studentEnrollment.findMany({
-      where: { studentProfileId: profile.id, status: { not: 'DROPPED' } },
+      where: { studentProfileId: profile.id, status: { not: 'DROPPED' }, ...CURRENT_ENROLLMENT },
       include: { course: true },
     });
     const courseIds = enrollments.map((e) => e.courseId);
@@ -147,7 +164,7 @@ export class StudentPortalService {
   async assignmentDetail(userId: string, assignmentId: string) {
     const profile = await this.profileFor(userId);
     const enrollments = await this.prisma.studentEnrollment.findMany({
-      where: { studentProfileId: profile.id, status: { not: 'DROPPED' } },
+      where: { studentProfileId: profile.id, status: { not: 'DROPPED' }, ...CURRENT_ENROLLMENT },
       select: { courseId: true, class: true, semesterId: true },
     });
     const assignment = await this.prisma.assignment.findUnique({
@@ -220,10 +237,10 @@ export class StudentPortalService {
     if (!assignment) throw new NotFoundException('Assignment not found');
 
     const enrolled = await this.prisma.studentEnrollment.findFirst({
-      where: { studentProfileId: profile.id, courseId: assignment.courseId, status: { not: 'DROPPED' } },
+      where: { studentProfileId: profile.id, courseId: assignment.courseId, status: { not: 'DROPPED' }, ...CURRENT_ENROLLMENT },
       orderBy: { enrolledAt: 'desc' },
     });
-    if (!enrolled) throw new NotFoundException('Not enrolled in this course');
+    if (!enrolled) throw new NotFoundException('Not enrolled in this course this semester');
     if (assignment.class && enrolled.class && assignment.class !== enrolled.class) {
       throw new ForbiddenException('This assignment is restricted to your class');
     }
@@ -355,13 +372,65 @@ export class StudentPortalService {
     };
   }
 
-  async results(userId: string) {
+  /** The running semester (e.g. "Semester 1", "2025/2026"), preferring one the student is enrolled in. */
+  async currentSemester(userId: string) {
+    const profile = await this.profileFor(userId);
+    const active = await this.prisma.semester.findMany({
+      where: { status: 'ACTIVE' },
+      include: { academicYear: { select: { id: true, name: true } } },
+      orderBy: { startDate: 'desc' },
+    });
+    const mine = await this.prisma.studentEnrollment.findFirst({
+      where: { studentProfileId: profile.id, status: { not: 'DROPPED' }, ...CURRENT_ENROLLMENT },
+      select: { semesterId: true },
+    });
+    const sem = active.find((s) => s.id === mine?.semesterId) ?? active[0];
+    return {
+      semester: sem
+        ? { id: sem.id, name: sem.name, code: sem.code, number: sem.number, academicYear: sem.academicYear }
+        : null,
+    };
+  }
+
+  /** Semesters the student has results in, newest first, for the results filter. */
+  private async resultSemesters(profileId: string) {
+    const rows = await this.prisma.assessmentGrade.findMany({
+      where: { studentProfileId: profileId, status: 'PUBLISHED', semesterId: { not: null } },
+      select: { semesterId: true },
+      distinct: ['semesterId'],
+    });
+    // The running semester is always offered, even before any result is published in it.
+    const current = await this.prisma.studentEnrollment.findMany({
+      where: { studentProfileId: profileId, status: { not: 'DROPPED' }, ...CURRENT_ENROLLMENT },
+      select: { semesterId: true },
+      distinct: ['semesterId'],
+    });
+    const ids = new Set([...rows, ...current].map((r) => r.semesterId as string).filter(Boolean));
+    const semesters = await this.prisma.semester.findMany({
+      where: { id: { in: [...ids] } },
+      include: { academicYear: { select: { name: true } } },
+      orderBy: { startDate: 'desc' },
+    });
+    return semesters.map((s) => ({
+      id: s.id,
+      name: s.name,
+      academicYear: s.academicYear.name,
+      isActive: s.status === 'ACTIVE',
+    }));
+  }
+
+  async results(userId: string, semesterId?: string) {
     const profile = await this.profileFor(userId);
     const held = await this.withheld(profile.id);
-    if (held) return { studentId: profile.studentId, ...held, results: [] };
-    const results = await publishedResults(this.prisma, [profile.id]);
+    if (held) return { studentId: profile.studentId, ...held, results: [], semesters: [] };
+    const [all, semesters] = await Promise.all([
+      publishedResults(this.prisma, [profile.id]),
+      this.resultSemesters(profile.id),
+    ]);
+    const results = semesterId ? all.filter((r) => r.semesterId === semesterId) : all;
     return {
       studentId: profile.studentId,
+      semesters,
       results: results.map((r) => ({
         id: r.id,
         semester: r.semester,
@@ -374,24 +443,61 @@ export class StudentPortalService {
     };
   }
 
-  async examMarks(userId: string) {
+  /** Interim marks are held until a share of the fees is paid, when the university's rule says so. */
+  private async interimHeld(profileId: string) {
+    const money = await this.clearance.evaluateOne(profileId, 'RESULTS');
+    if (!money.interimBlocked) return null;
+    const need = (await this.clearance.policy('RESULTS')).minPaidPercent;
+    return {
+      withheld: true as const,
+      message: `Your marks are held until you have paid at least ${need}% of your fees (you have paid ${money.paidPercent.toFixed(0)}%). Please contact the finance office.`,
+    };
+  }
+
+  /**
+   * Released marks grouped by semester (the running one first), then by course, so a past
+   * semester's subjects are never mixed with the current one's. Interim marks (mid-term, CAT,
+   * assignments) show as soon as they are entered, once any part-payment rule is met; the final
+   * exam shows only after results are published and any outstanding balance is paid.
+   */
+  async examMarks(userId: string, semesterId?: string) {
     const profile = await this.profileFor(userId);
-    const held = await this.withheld(profile.id);
-    if (held) return { studentId: profile.studentId, ...held, courses: [], assessmentItems: [] } as never;
+    const [interimHold, finalHold] = await Promise.all([this.interimHeld(profile.id), this.withheld(profile.id)]);
+    const empty = { studentId: profile.studentId, semesters: [] as never[] };
+    if (interimHold) return { ...empty, ...interimHold };
+
     const marks = await this.prisma.examMark.findMany({
-      where: { studentProfileId: profile.id, exam: { released: true } },
+      where: {
+        studentProfileId: profile.id,
+        exam: {
+          released: true,
+          ...(semesterId ? { semesterId } : {}),
+          ...(finalHold ? { type: { not: 'FINAL' } } : {}),
+        },
+      },
       include: {
         exam: { include: { course: { select: { id: true, code: true, title: true } } } },
       },
       orderBy: [{ exam: { course: { code: 'asc' } } }, { exam: { date: 'asc' } }],
     });
-    const byCourse = new Map<string, { course: { id: string; code: string; title: string }; exams: unknown[] }>();
+    const items = await this.prisma.assessmentItemScore.findMany({
+      where: { studentProfileId: profile.id, ...(semesterId ? { item: { semesterId } } : {}) },
+      include: { item: { include: { course: { select: { id: true, code: true, title: true } } } } },
+      orderBy: [{ item: { course: { code: 'asc' } } }, { item: { createdAt: 'asc' } }],
+    });
+
+    type CourseRef = { id: string; code: string; title: string };
+    type Group = { course: CourseRef; exams: unknown[]; items: unknown[] };
+    const bySemester = new Map<string, Map<string, Group>>();
+    const group = (semId: string | null, course: CourseRef) => {
+      const sKey = semId ?? 'none';
+      if (!bySemester.has(sKey)) bySemester.set(sKey, new Map());
+      const courses = bySemester.get(sKey)!;
+      if (!courses.has(course.id)) courses.set(course.id, { course, exams: [], items: [] });
+      return courses.get(course.id)!;
+    };
     for (const m of marks) {
-      const key = m.exam.course.id;
-      if (!byCourse.has(key)) {
-        byCourse.set(key, { course: m.exam.course, exams: [] });
-      }
-      byCourse.get(key)!.exams.push({
+      group(m.exam.semesterId, m.exam.course).exams.push({
         examId: m.examId,
         title: m.exam.title,
         type: m.exam.type,
@@ -403,29 +509,31 @@ export class StudentPortalService {
         status: m.exam.status,
       });
     }
-    const items = await this.prisma.assessmentItemScore.findMany({
-      where: { studentProfileId: profile.id },
-      include: {
-        item: {
-          include: {
-            course: { select: { code: true, title: true } },
-            semester: { select: { name: true } },
-          },
-        },
-      },
-      orderBy: [{ item: { course: { code: 'asc' } } }, { item: { createdAt: 'asc' } }],
-    });
-
-    return {
-      studentId: profile.studentId,
-      courses: [...byCourse.values()],
-      assessmentItems: items.map((s) => ({
+    for (const s of items) {
+      group(s.item.semesterId, s.item.course).items.push({
         id: s.itemId,
-        course: `${s.item.course.code} ${s.item.course.title}`,
-        semester: s.item.semester.name,
         name: s.item.name,
         score: s.score,
         maxMarks: s.item.maxMarks,
+      });
+    }
+
+    const ids = [...bySemester.keys()].filter((k) => k !== 'none');
+    const sems = await this.prisma.semester.findMany({
+      where: { id: { in: ids } },
+      include: { academicYear: { select: { name: true } } },
+    });
+    // Running semester first, then the most recent.
+    sems.sort((a, b) => Number(b.status === 'ACTIVE') - Number(a.status === 'ACTIVE') || b.startDate.getTime() - a.startDate.getTime());
+    return {
+      studentId: profile.studentId,
+      ...(finalHold ? { finalWithheld: finalHold.message } : {}),
+      semesters: sems.map((s) => ({
+        id: s.id,
+        name: s.name,
+        academicYear: s.academicYear.name,
+        isActive: s.status === 'ACTIVE',
+        courses: [...bySemester.get(s.id)!.values()],
       })),
     };
   }

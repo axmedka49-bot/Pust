@@ -20,6 +20,10 @@ export interface ClearanceResult {
   paid: number;
   /** True when the purpose requires clearance and the student does not have it. */
   blocked: boolean;
+  /** Share of the billed amount already paid, 0-100 (100 when nothing is billed). */
+  paidPercent: number;
+  /** True when interim marks (mid-term, assignments) are held back: the rule asks for a share of the fees first. */
+  interimBlocked: boolean;
   /** Why a student is exempted, sponsored or under review. */
   note?: string;
 }
@@ -42,8 +46,8 @@ export class ClearanceService {
 
   async policies(): Promise<ClearancePolicy[]> {
     const rows = await this.prisma.clearancePolicy.findMany();
-    const order: ClearancePurpose[] = ['REGISTRATION', 'EXAMINATION', 'RESULTS', 'GRADUATION'];
-    return order.map((p) => rows.find((r) => r.purpose === p) ?? { purpose: p, required: false, allowedBalance: 0, overdueOnly: false, updatedAt: new Date() });
+    const order: ClearancePurpose[] = ['REGISTRATION', 'EXAMINATION', 'RESULTS', 'ATTENDANCE', 'GRADUATION'];
+    return order.map((p) => rows.find((r) => r.purpose === p) ?? { purpose: p, required: false, allowedBalance: 0, overdueOnly: false, minPaidPercent: 0, updatedAt: new Date() });
   }
 
   async policy(purpose: ClearancePurpose): Promise<ClearancePolicy> {
@@ -52,7 +56,7 @@ export class ClearanceService {
 
   async updatePolicy(
     purpose: ClearancePurpose,
-    data: { required?: boolean; allowedBalance?: number; overdueOnly?: boolean },
+    data: { required?: boolean; allowedBalance?: number; overdueOnly?: boolean; minPaidPercent?: number },
     actorId?: string,
   ) {
     const row = await this.prisma.clearancePolicy.upsert({
@@ -108,6 +112,7 @@ export class ClearanceService {
 
       let status: ClearanceStatus;
       let note: string | undefined;
+      const paidPercent = billed > 0 ? Math.min((paid / billed) * 100, 100) : 100;
       const mine = held.get(id) ?? [];
       const review = mine.find((e) => e.kind === 'UNDER_REVIEW');
       const waiver = mine.find((e) => e.kind === 'EXEMPTED' || e.kind === 'SPONSORED');
@@ -117,13 +122,19 @@ export class ClearanceService {
       } else if (waiver) {
         status = waiver.kind as ClearanceStatus;
         note = waiver.kind === 'SPONSORED' && waiver.sponsorName ? `${waiver.sponsorName}: ${waiver.reason}` : waiver.reason;
-      } else if (balance <= policy.allowedBalance + 0.001) {
+      } else if (
+        purpose === 'ATTENDANCE'
+          ? paidPercent >= (policy.minPaidPercent > 0 ? policy.minPaidPercent : 0.01) || billed <= 0
+          : balance <= policy.allowedBalance + 0.001
+      ) {
         status = 'CLEARED';
       } else {
         status = paid > 0 ? 'PARTIALLY_CLEARED' : 'NOT_CLEARED';
       }
       const ok = status === 'CLEARED' || status === 'EXEMPTED' || status === 'SPONSORED';
-      out.set(id, { status, balance, billed: round2(billed), paid: round2(paid), blocked: policy.required && !ok, note });
+      const interimBlocked =
+        purpose === 'RESULTS' && policy.required && policy.minPaidPercent > 0 && !waiver && paidPercent < policy.minPaidPercent - 0.001;
+      out.set(id, { status, balance, billed: round2(billed), paid: round2(paid), blocked: policy.required && !ok, paidPercent: round2(paidPercent), interimBlocked, note });
     }
     return out;
   }
@@ -146,7 +157,7 @@ export class ClearanceService {
   async overview(studentProfileId: string) {
     const student = await this.prisma.studentProfile.findUnique({ where: { id: studentProfileId }, select: { id: true } });
     if (!student) throw new NotFoundException('Student not found');
-    const purposes: ClearancePurpose[] = ['REGISTRATION', 'EXAMINATION', 'RESULTS', 'GRADUATION'];
+    const purposes: ClearancePurpose[] = ['REGISTRATION', 'EXAMINATION', 'RESULTS', 'ATTENDANCE', 'GRADUATION'];
     const results = await Promise.all(purposes.map((p) => this.evaluateOne(studentProfileId, p)));
     return purposes.map((purpose, i) => ({ purpose, ...results[i] }));
   }

@@ -787,6 +787,7 @@ enum ClearancePurpose {
   EXAMINATION
   RESULTS
   GRADUATION
+  ATTENDANCE
 }
 
 /// Who is not asked to pay, or whose payment is being checked.
@@ -804,6 +805,10 @@ model ClearancePolicy {
   allowedBalance Float            @default(0)
   /// Count only invoices already past their due date.
   overdueOnly    Boolean          @default(false)
+  /// Share of what is billed (0-100) a student must have paid. For RESULTS it opens interim marks
+  /// (mid-term, assignments) while final results still wait for the full balance. For ATTENDANCE it is
+  /// the least payment that lets attendance be recorded (0 means any payment at all).
+  minPaidPercent Float            @default(0)
   updatedAt      DateTime         @default(now()) @updatedAt
 
   @@map("clearance_policies")

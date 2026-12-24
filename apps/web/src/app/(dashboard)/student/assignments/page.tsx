@@ -8,6 +8,7 @@ import { getMyAssignments, getMyCourses, AssignmentItem } from '@/lib/student-po
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { CurrentSemesterBadge } from '@/components/current-semester-badge';
 import { PageHeading } from '@/components/page-heading';
 import { Skeleton } from '@/components/ui/skeleton';
 
@@ -51,6 +52,7 @@ export default function StudentAssignmentsPage() {
         description="Select a course to see your assignments and quizzes, then complete and track them."
         backHref="/student"
         backLabel="Dashboard"
+        actions={<CurrentSemesterBadge />}
       />
 
       <Card>
