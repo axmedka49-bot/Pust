@@ -60,9 +60,20 @@ export class SaveMarksPortalDto {
 }
 
 export class SendMessageDto {
+  /** One student. Leave out to message a whole course and/or semester. */
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  studentProfileId!: string;
+  studentProfileId?: string;
+
+  /** Everyone registered in this course (one of the lecturer's). */
+  @IsOptional()
+  @IsUUID()
+  courseId?: string;
+
+  /** Narrows to one semester; on its own, everyone across the lecturer's courses in it. */
+  @IsOptional()
+  @IsUUID()
+  semesterId?: string;
 
   @IsOptional()
   @IsString()

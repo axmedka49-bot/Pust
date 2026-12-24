@@ -6,6 +6,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   Res,
   UploadedFile,
   UseInterceptors,
@@ -34,6 +35,13 @@ export class StudentPortalController {
   @ApiOperation({ summary: 'Courses the authenticated student is enrolled in' })
   courses(@CurrentUser('id') userId: string) {
     return this.portal.courses(userId);
+  }
+
+  @Get('current-semester')
+  @Permissions(Permission.VIEW_OWN_RECORDS)
+  @ApiOperation({ summary: 'The running semester and its academic year' })
+  currentSemester(@CurrentUser('id') userId: string) {
+    return this.portal.currentSemester(userId);
   }
 
   @Get('attendance')
@@ -87,15 +95,15 @@ export class StudentPortalController {
   @Get('results')
   @Permissions(Permission.VIEW_OWN_RECORDS)
   @ApiOperation({ summary: 'Per-course results' })
-  results(@CurrentUser('id') userId: string) {
-    return this.portal.results(userId);
+  results(@CurrentUser('id') userId: string, @Query('semesterId') semesterId?: string) {
+    return this.portal.results(userId, semesterId);
   }
 
   @Get('exam-marks')
   @Permissions(Permission.VIEW_OWN_RECORDS)
   @ApiOperation({ summary: 'Released exam marks per course' })
-  examMarks(@CurrentUser('id') userId: string) {
-    return this.portal.examMarks(userId);
+  examMarks(@CurrentUser('id') userId: string, @Query('semesterId') semesterId?: string) {
+    return this.portal.examMarks(userId, semesterId);
   }
 
   @Get('transcript')

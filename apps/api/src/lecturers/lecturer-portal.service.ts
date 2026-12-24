@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { AttendanceStatus } from '@prisma/client';
+import { AttendanceStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import {
@@ -22,14 +22,22 @@ function toDateStr(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 import { programCourses } from '../academics/curriculum.util';
+import { ClearanceService } from '../finance/clearance.service';
 import { components, ensureExam, recompute } from '../exams/mark-components';
 import { ItemScoreInput, listItems, saveItemScores } from '../exams/assessment-items';
+
+/** Only the running (ACTIVE) semester is visible in the lecturer portal; ended ones drop out. */
+const CURRENT_SEMESTER: Prisma.SemesterWhereInput = { status: 'ACTIVE' };
+const CURRENT_ENROLLMENT: Prisma.StudentEnrollmentWhereInput = { semesterRef: CURRENT_SEMESTER };
+/** Assignments tied to a semester must belong to the running one; unscoped ones stay. */
+const CURRENT_ASSIGNMENT: Prisma.AssignmentWhereInput = { OR: [{ semesterId: null }, { semester: CURRENT_SEMESTER }] };
 
 @Injectable()
 export class LecturerPortalService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly clearance: ClearanceService,
   ) {}
 
   // ------------------------------------------------ current user resolution
@@ -42,11 +50,17 @@ export class LecturerPortalService {
     return user;
   }
 
-  /** Courses the lecturer teaches: course assignments + timetable slots. */
+  /** Courses the lecturer teaches in the current (ACTIVE) semester: course assignments + timetable slots. */
   async myCourseIds(userId: string): Promise<string[]> {
     const [slotRows, assignedRows] = await Promise.all([
-      this.prisma.timetableSlot.findMany({ where: { lecturerId: userId }, select: { courseId: true } }),
-      this.prisma.courseAssignment.findMany({ where: { lecturerId: userId }, select: { courseId: true } }),
+      this.prisma.timetableSlot.findMany({
+        where: { lecturerId: userId, OR: [{ semesterId: null }, { semester: CURRENT_SEMESTER }] },
+        select: { courseId: true },
+      }),
+      this.prisma.courseAssignment.findMany({
+        where: { lecturerId: userId, semester: CURRENT_SEMESTER },
+        select: { courseId: true },
+      }),
     ]);
 
     const fromSlots = new Set(slotRows.map((s) => s.courseId).filter((c): c is string => Boolean(c)));
@@ -71,12 +85,12 @@ export class LecturerPortalService {
         where: { id: { in: courseIds } },
         select: { id: true, code: true, title: true },
       }),
-      this.prisma.assignment.count({ where: { courseId: { in: courseIds } } }),
+      this.prisma.assignment.count({ where: { courseId: { in: courseIds }, ...CURRENT_ASSIGNMENT } }),
       this.prisma.assignmentSubmission.count({
-        where: { assignment: { courseId: { in: courseIds } }, status: { in: ['SUBMITTED', 'LATE'] } },
+        where: { assignment: { courseId: { in: courseIds }, ...CURRENT_ASSIGNMENT }, status: { in: ['SUBMITTED', 'LATE'] } },
       }),
       this.prisma.message.count({ where: { senderId: userId } }),
-      this.prisma.studentEnrollment.count({ where: { courseId: { in: courseIds }, status: 'REGISTERED' } }),
+      this.prisma.studentEnrollment.count({ where: { courseId: { in: courseIds }, status: 'REGISTERED', ...CURRENT_ENROLLMENT } }),
     ]);
     return {
       lecturer: { id: user.id, name: `${user.firstName} ${user.lastName}`, email: user.email },
@@ -98,15 +112,20 @@ export class LecturerPortalService {
       include: {
         departmentInfo: { select: { name: true } },
         faculty: { select: { name: true } },
-        _count: { select: { enrollments: true, assignments: true } },
+        _count: {
+          select: {
+            enrollments: { where: CURRENT_ENROLLMENT },
+            assignments: { where: CURRENT_ASSIGNMENT },
+          },
+        },
       },
       orderBy: { code: 'asc' },
     });
     const assignments = await this.prisma.assignment.count({
-      where: { courseId: { in: courseIds } },
+      where: { courseId: { in: courseIds }, ...CURRENT_ASSIGNMENT },
     });
     const ungraded = await this.prisma.assignmentSubmission.count({
-      where: { assignment: { courseId: { in: courseIds } }, status: { in: ['SUBMITTED', 'LATE'] } },
+      where: { assignment: { courseId: { in: courseIds }, ...CURRENT_ASSIGNMENT }, status: { in: ['SUBMITTED', 'LATE'] } },
     });
     return {
       lecturer: { id: user.id, name: `${user.firstName} ${user.lastName}`, email: user.email },
@@ -161,7 +180,7 @@ export class LecturerPortalService {
     end.setHours(23, 59, 59, 999);
 
     const roster = await this.prisma.studentEnrollment.findMany({
-      where: { courseId, status: 'REGISTERED' },
+      where: { courseId, status: 'REGISTERED', ...CURRENT_ENROLLMENT },
       include: {
         studentProfile: {
           include: { user: { select: { id: true, firstName: true, lastName: true } } },
@@ -184,11 +203,14 @@ export class LecturerPortalService {
     });
 
     // Attendance defaults to PRESENT; only LATE/ABSENT/EXCUSED are ever recorded explicitly.
+    // Finance can stop attendance for students who have not paid; they are listed but not recorded.
+    const money = await this.clearance.evaluate(roster.map((r) => r.studentProfileId), 'ATTENDANCE');
     const rosterRows = roster.map((r) => ({
       studentProfileId: r.studentProfileId,
       studentId: r.studentProfile.studentId,
       name: `${r.studentProfile.user.firstName} ${r.studentProfile.user.lastName}`,
       status: statusByStudent.get(r.studentProfileId) ?? 'PRESENT',
+      blocked: money.get(r.studentProfileId)?.blocked ?? false,
     }));
 
     return {
@@ -197,7 +219,7 @@ export class LecturerPortalService {
       taken: records.length > 0,
       roster: rosterRows,
       sessions: sessionRows.map((s) => toDateStr(s.date)),
-      summary: this.summarizeStatuses(rosterRows.map((r) => r.status)),
+      summary: this.summarizeStatuses(rosterRows.filter((r) => !r.blocked).map((r) => r.status)),
     };
   }
 
@@ -208,10 +230,14 @@ export class LecturerPortalService {
       (dto.records ?? []).map((r) => [r.studentProfileId, r.status as AttendanceStatus]),
     );
 
-    const enrolled = await this.prisma.studentEnrollment.findMany({
-      where: { courseId, status: 'REGISTERED' },
+    const everyone = await this.prisma.studentEnrollment.findMany({
+      where: { courseId, status: 'REGISTERED', ...CURRENT_ENROLLMENT },
       select: { studentProfileId: true },
     });
+    // Students finance has stopped for unpaid fees get no attendance record.
+    const money = await this.clearance.evaluate(everyone.map((e) => e.studentProfileId), 'ATTENDANCE');
+    const enrolled = everyone.filter((e) => !money.get(e.studentProfileId)?.blocked);
+    const skipped = everyone.length - enrolled.length;
     const existing = await this.prisma.attendanceRecord.findMany({
       where: { courseId, date },
       select: { studentProfileId: true },
@@ -239,12 +265,13 @@ export class LecturerPortalService {
       action: existing.length > 0 ? 'attendance.update' : 'attendance.save',
       entityType: 'Course',
       entityId: courseId,
-      meta: { date: dto.date, saved, recorded: statusByStudent.size },
+      meta: { date: dto.date, saved, recorded: statusByStudent.size, skippedUnpaid: skipped },
     });
     const rows = await this.prisma.attendanceRecord.findMany({ where: { courseId, date } });
     return {
       ok: true,
       saved,
+      skipped,
       summary: this.summarize(rows),
       course: { id: course.id, code: course.code, title: course.title },
     };
@@ -266,6 +293,7 @@ export class LecturerPortalService {
   async semesterRefs(userId: string) {
     await this.userFor(userId);
     const semesters = await this.prisma.semester.findMany({
+      where: CURRENT_SEMESTER,
       select: { id: true, name: true, code: true, isActive: true },
       orderBy: { startDate: 'desc' },
     });
@@ -287,7 +315,7 @@ export class LecturerPortalService {
   /** REGISTERED enrollments in a course that match the assignment's semester/class scope. */
   private async assignedEnrollments(courseId: string, semesterId: string | null, classFilter: string | null) {
     const enrollments = await this.prisma.studentEnrollment.findMany({
-      where: { courseId, status: 'REGISTERED' },
+      where: { courseId, status: 'REGISTERED', ...CURRENT_ENROLLMENT },
       include: {
         studentProfile: { include: { user: { select: { id: true, firstName: true, lastName: true } } } },
       },
@@ -303,7 +331,7 @@ export class LecturerPortalService {
   async classRefs(userId: string) {
     const courseIds = await this.myCourseIds(userId);
     const rows = await this.prisma.studentEnrollment.findMany({
-      where: { courseId: { in: courseIds }, class: { not: null } },
+      where: { courseId: { in: courseIds }, class: { not: null }, ...CURRENT_ENROLLMENT },
       select: { class: true },
       distinct: ['class'],
     });
@@ -316,6 +344,7 @@ export class LecturerPortalService {
     const rows = await this.prisma.assignment.findMany({
       where: {
         courseId: { in: courseIds },
+        ...CURRENT_ASSIGNMENT,
         ...(query.courseId ? { courseId: query.courseId } : {}),
         ...(query.semesterId ? { semesterId: query.semesterId } : {}),
         ...(query.class ? { class: query.class } : {}),
@@ -650,7 +679,7 @@ export class LecturerPortalService {
     const courseIds = await this.myCourseIds(userId);
     const courses = await this.prisma.course.findMany({
       where: { id: { in: courseIds } },
-      include: { _count: { select: { enrollments: true } } },
+      include: { _count: { select: { enrollments: { where: CURRENT_ENROLLMENT } } } },
       orderBy: { code: 'asc' },
     });
     return {
@@ -886,7 +915,7 @@ export class LecturerPortalService {
     const course = await this.myCourse(userId, courseId);
 
     const enrollments = await this.prisma.studentEnrollment.findMany({
-      where: { courseId, status: 'REGISTERED' },
+      where: { courseId, status: 'REGISTERED', ...CURRENT_ENROLLMENT },
       include: {
         studentProfile: {
           include: {
@@ -998,31 +1027,61 @@ export class LecturerPortalService {
 
   async sendMessage(dto: SendMessageDto, userId: string) {
     const sender = await this.userFor(userId);
-    const profile = await this.prisma.studentProfile.findUnique({ where: { id: dto.studentProfileId } });
-    if (!profile) throw new NotFoundException('Student not found');
+    let studentIds: string[];
+    if (dto.studentProfileId) {
+      const profile = await this.prisma.studentProfile.findUnique({ where: { id: dto.studentProfileId } });
+      if (!profile) throw new NotFoundException('Student not found');
+      studentIds = [profile.id];
+    } else if (dto.courseId || dto.semesterId) {
+      // Group message: every student registered in the lecturer's course(s) this semester.
+      const courseIds = await this.myCourseIds(userId);
+      if (dto.courseId && !courseIds.includes(dto.courseId)) {
+        throw new NotFoundException('Course not found for this lecturer');
+      }
+      const rows = await this.prisma.studentEnrollment.findMany({
+        where: {
+          courseId: dto.courseId ?? { in: courseIds },
+          status: 'REGISTERED',
+          ...CURRENT_ENROLLMENT,
+          ...(dto.semesterId ? { semesterId: dto.semesterId } : {}),
+        },
+        select: { studentProfileId: true },
+      });
+      studentIds = [...new Set(rows.map((r) => r.studentProfileId))];
+      if (!studentIds.length) throw new BadRequestException('There are no registered students to message');
+    } else {
+      throw new BadRequestException('Choose a student, a course or a semester to message');
+    }
 
-    const message = await this.prisma.message.create({
-      data: {
-        senderId: userId,
-        studentProfileId: dto.studentProfileId,
-        subject: dto.subject,
-        body: dto.body,
-      },
-    });
+    const title = dto.subject?.trim() || `Message from ${sender.firstName} ${sender.lastName}`;
+    await this.prisma.$transaction([
+      this.prisma.message.createMany({
+        data: studentIds.map((studentProfileId) => ({
+          senderId: userId,
+          studentProfileId,
+          subject: dto.subject,
+          body: dto.body,
+        })),
+      }),
+      // Students have no inbox of their own, so the message also shows in their notifications.
+      this.prisma.studentNotification.createMany({
+        data: studentIds.map((studentProfileId) => ({ studentProfileId, title, message: dto.body })),
+      }),
+    ]);
     await this.audit.record({
       userId,
       action: 'message.send',
-      entityType: 'StudentProfile',
-      entityId: dto.studentProfileId,
-      meta: { sender: `${sender.firstName} ${sender.lastName}` },
+      entityType: dto.studentProfileId ? 'StudentProfile' : 'Course',
+      entityId: dto.studentProfileId ?? dto.courseId ?? dto.semesterId ?? '',
+      meta: { sender: `${sender.firstName} ${sender.lastName}`, recipients: studentIds.length },
     });
-    return message;
+    return { sent: studentIds.length };
   }
 
   async dashboardRecipients(userId: string) {
     const courseIds = await this.myCourseIds(userId);
     const enrollments = await this.prisma.studentEnrollment.findMany({
-      where: { courseId: { in: courseIds }, status: 'REGISTERED' },
+      where: { courseId: { in: courseIds }, status: 'REGISTERED', ...CURRENT_ENROLLMENT },
       include: {
         course: { select: { id: true, code: true } },
         studentProfile: { include: { user: { select: { firstName: true, lastName: true } } } },

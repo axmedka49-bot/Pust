@@ -74,6 +74,11 @@ export interface FeeStructure {
   yearOfStudy: number | null;
   semesterNumber: number | null;
   studentType: 'ALL' | 'NEW' | 'CONTINUING';
+  programId?: string | null;
+  facultyId?: string | null;
+  departmentId?: string | null;
+  academicYearId?: string | null;
+  batchId?: string | null;
   academicYear?: { id: string; name: string } | null;
   batch?: { id: string; name: string } | null;
   active: boolean;
@@ -462,7 +467,7 @@ export async function downloadPaymentReceipt(paymentId: string, fileName?: strin
   URL.revokeObjectURL(objectUrl);
 }
 // ---- Financial clearance ----
-export type ClearancePurpose = 'REGISTRATION' | 'EXAMINATION' | 'RESULTS' | 'GRADUATION';
+export type ClearancePurpose = 'REGISTRATION' | 'EXAMINATION' | 'RESULTS' | 'ATTENDANCE' | 'GRADUATION';
 export type ClearanceStatus = 'CLEARED' | 'PARTIALLY_CLEARED' | 'NOT_CLEARED' | 'EXEMPTED' | 'SPONSORED' | 'UNDER_REVIEW';
 export type ClearanceExceptionKind = 'EXEMPTED' | 'SPONSORED' | 'UNDER_REVIEW';
 
@@ -471,6 +476,8 @@ export interface ClearancePolicy {
   required: boolean;
   allowedBalance: number;
   overdueOnly: boolean;
+  /** Share of fees (0-100) that must be paid; see the rule text for each purpose. */
+  minPaidPercent: number;
 }
 
 export interface ClearanceRow {

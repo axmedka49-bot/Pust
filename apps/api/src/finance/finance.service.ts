@@ -708,12 +708,20 @@ export class FinanceService {
   }
 
   async updateFeeStructure(id: string, dto: UpdateFeeStructureDto, actorId?: string) {
+    const existing = await this.prisma.feeStructure.findUnique({ where: { id }, select: { id: true } });
+    if (!existing) throw new NotFoundException('Fee structure not found');
+    if (dto.code) {
+      const clash = await this.prisma.feeStructure.findFirst({ where: { code: dto.code, id: { not: id } }, select: { id: true } });
+      if (clash) throw new BadRequestException(`Another fee structure already uses the code ${dto.code}`);
+    }
+    // Invoices already issued keep their amounts; the change applies to fees billed from now on.
     const fee = await this.prisma.feeStructure.update({ where: { id }, data: dto });
     await this.audit.record({
       userId: actorId,
       action: 'finance.fee-structure.update',
       entityType: 'FeeStructure',
       entityId: id,
+      meta: { ...dto },
     });
     return fee;
   }
@@ -790,12 +798,17 @@ export class FinanceService {
       ).map((r) => r.studentProfileId),
     );
 
-    // Students already billed from fee structures this semester (cancelled bills do not count)
+    // Which fees each student has already been billed this semester (cancelled bills do not count).
+    // Checked fee by fee: a student billed for one fee still gets any other fee that applies and is missing.
     const existingBills = await this.prisma.invoice.findMany({
       where: { semesterId, studentProfileId: { in: [...studentMap.keys()] }, feeStructureId: { not: null }, status: { not: 'CANCELLED' } },
-      select: { studentProfileId: true },
+      select: { studentProfileId: true, feeStructureId: true },
     });
-    const alreadyBilled = new Set(existingBills.map((t) => t.studentProfileId));
+    const billedFees = new Map<string, Set<string>>();
+    for (const b of existingBills) {
+      if (!billedFees.has(b.studentProfileId)) billedFees.set(b.studentProfileId, new Set());
+      billedFees.get(b.studentProfileId)!.add(b.feeStructureId as string);
+    }
 
     let billed = 0;
     let skipped = 0;
@@ -807,12 +820,10 @@ export class FinanceService {
     const discounts = await this.prisma.discount.findMany({ where: { active: true } });
 
     for (const [studentProfileId, student] of studentMap) {
-      if (alreadyBilled.has(studentProfileId)) { skipped++; already++; continue; }
-
       const studentFacultyId = student.academicProgram?.department?.facultyId;
 
       // Find applicable fee structures for this student
-      const applicable = feeStructures.filter((fs) => {
+      const matching = feeStructures.filter((fs) => {
         if (fs.applyTo === 'ALL') return true;
         if (fs.applyTo === 'PROGRAM' && fs.programId === student.programId) return true;
         if (fs.applyTo === 'FACULTY' && studentFacultyId && fs.facultyId === studentFacultyId) return true;
@@ -830,7 +841,15 @@ export class FinanceService {
         return true;
       });
 
-      if (applicable.length === 0) { skipped++; noFee++; continue; }
+      // Leave out the fees this student already has for the semester.
+      const done = billedFees.get(studentProfileId);
+      const applicable = matching.filter((fs) => !done?.has(fs.id));
+      if (applicable.length === 0) {
+        skipped++;
+        if (matching.length > 0) already++;
+        else noFee++;
+        continue;
+      }
 
       // FIXED-value discounts (e.g. a flat $200 off) and scholarship awards must only
       // be redeemed once per student per billing run, not re-applied in full against

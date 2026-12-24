@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ClearanceExceptionKind, ClearancePurpose } from '@prisma/client';
-import { IsArray, IsBoolean, IsDateString, IsEnum, IsNumber, IsOptional, IsString, IsUUID, Min, MinLength } from 'class-validator';
+import { IsArray, IsBoolean, IsDateString, IsEnum, IsNumber, IsOptional, IsString, IsUUID, Max, Min, MinLength } from 'class-validator';
 import { Permission } from '@university-erp/shared';
 import { ClearanceService } from './clearance.service';
 import { Permissions } from '../common/decorators/permissions.decorator';
@@ -11,6 +11,7 @@ class PolicyDto {
   @IsOptional() @IsBoolean() required?: boolean;
   @IsOptional() @IsNumber() @Min(0) allowedBalance?: number;
   @IsOptional() @IsBoolean() overdueOnly?: boolean;
+  @IsOptional() @IsNumber() @Min(0) @Max(100) minPaidPercent?: number;
 }
 
 class ExceptionDto {

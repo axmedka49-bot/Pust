@@ -81,7 +81,7 @@ export function BillSemesterTab({ onDone }: { onDone?: () => void }) {
     <div className="space-y-6">
       <CardShell
         title="Bill a semester"
-        description="Charges the active fee structures to students registered for the semester, with discounts and scholarships applied. Students already billed are left out."
+        description="Charges the active fee structures to students registered for the semester, with discounts and scholarships applied. A student is only billed for fees they do not already have this semester."
         icon={<Users className="h-5 w-5" />}
         filters={
           <>
@@ -106,7 +106,7 @@ export function BillSemesterTab({ onDone }: { onDone?: () => void }) {
           <>
             {d ? (
               <p className="mb-4 text-sm text-muted-foreground">
-                <b className="text-foreground">{eligible.length}</b> ready to bill · {d.alreadyBilled} already billed · {d.noFee} with no fee that applies · {d.registered} registered
+                <b className="text-foreground">{eligible.length}</b> ready to bill · {d.alreadyBilled} already billed for every fee · {d.noFee} with no fee that applies · {d.registered} registered
               </p>
             ) : null}
             <div className="overflow-x-auto">

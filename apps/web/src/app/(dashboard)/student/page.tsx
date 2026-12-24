@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { listStudents, StudentListRow } from '@/lib/students-api';
+import { CurrentSemesterBadge } from '@/components/current-semester-badge';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
@@ -94,6 +95,7 @@ export default function StudentHomePage() {
           <h1 className="text-2xl font-semibold tracking-tight">Student Dashboard</h1>
           <p className="text-sm text-muted-foreground">Welcome back, {me?.user.firstName ?? user?.firstName}.</p>
         </div>
+        <CurrentSemesterBadge />
       </div>
 
       <Card>

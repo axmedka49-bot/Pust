@@ -14,6 +14,7 @@ export const PURPOSE_LABEL: Record<ClearancePurpose, string> = {
   REGISTRATION: 'Semester registration',
   EXAMINATION: 'Examinations',
   RESULTS: 'Receiving results',
+  ATTENDANCE: 'Recording attendance',
   GRADUATION: 'Graduation',
 };
 

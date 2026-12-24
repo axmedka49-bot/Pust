@@ -130,8 +130,30 @@ export const getMyAssignments = () =>
   api<{ studentId: string; assignments: AssignmentItem[] }>('/api/v1/students/me/assignments');
 export const getAssignmentDetail = (id: string) =>
   api<AssignmentDetail>(`/api/v1/students/me/assignments/${id}`);
-export const getMyResults = () =>
-  api<{ studentId: string; results: ResultItem[]; withheld?: boolean; message?: string }>('/api/v1/students/me/results');
+export interface ResultSemester {
+  id: string;
+  name: string;
+  academicYear: string;
+  isActive: boolean;
+}
+
+export interface CurrentSemester {
+  id: string;
+  name: string;
+  code: string;
+  number: number;
+  academicYear: { id: string; name: string };
+}
+
+export const getCurrentSemester = () =>
+  api<{ semester: CurrentSemester | null }>('/api/v1/students/me/current-semester');
+
+const semesterQuery = (semesterId?: string) => (semesterId ? `?semesterId=${encodeURIComponent(semesterId)}` : '');
+
+export const getMyResults = (semesterId?: string) =>
+  api<{ studentId: string; results: ResultItem[]; semesters: ResultSemester[]; withheld?: boolean; message?: string }>(
+    `/api/v1/students/me/results${semesterQuery(semesterId)}`,
+  );
 
 export interface MyExamMark {
   examId: string;
@@ -144,20 +166,33 @@ export interface MyExamMark {
   date: string | null;
   status: string;
 }
-export interface MyExamMarksCourse {
-  course: { id: string; code: string; title: string };
-  exams: MyExamMark[];
-}
 export interface MyAssessmentItem {
   id: string;
-  course: string;
-  semester: string;
   name: string;
   score: number;
   maxMarks: number;
 }
-export const getMyExamMarks = () =>
-  api<{ studentId: string; courses: MyExamMarksCourse[]; assessmentItems: MyAssessmentItem[]; withheld?: boolean; message?: string }>('/api/v1/students/me/exam-marks');
+export interface MyExamMarksCourse {
+  course: { id: string; code: string; title: string };
+  exams: MyExamMark[];
+  items: MyAssessmentItem[];
+}
+export interface MyExamMarksSemester {
+  id: string;
+  name: string;
+  academicYear: string;
+  isActive: boolean;
+  courses: MyExamMarksCourse[];
+}
+export const getMyExamMarks = (semesterId?: string) =>
+  api<{
+    studentId: string;
+    semesters: MyExamMarksSemester[];
+    /** Final exam marks are held until the balance is paid. */
+    finalWithheld?: string;
+    withheld?: boolean;
+    message?: string;
+  }>(`/api/v1/students/me/exam-marks${semesterQuery(semesterId)}`);
 export const getMyTranscript = () =>
   api<{ studentId: string; name: string; program: string | null; gpa: string; totalCredits: number; results: ResultItem[]; withheld?: boolean; message?: string }>(
     '/api/v1/students/me/transcript',

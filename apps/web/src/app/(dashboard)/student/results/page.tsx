@@ -1,10 +1,12 @@
 'use client';
 
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ClipboardList, GraduationCap } from 'lucide-react';
 import { getMyExamMarks, getMyResults } from '@/lib/student-portal-api';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { CurrentSemesterBadge } from '@/components/current-semester-badge';
 import { PageHeading } from '@/components/page-heading';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -17,22 +19,51 @@ function gradeVariant(g?: string | null): 'default' | 'secondary' | 'destructive
 }
 
 export default function StudentResultsPage() {
+  // The semester list comes from the unfiltered call, which also shows every semester.
+  const all = useQuery({ queryKey: ['my-results', 'all'], queryFn: () => getMyResults() });
+  const semesters = all.data?.semesters ?? [];
+  // Until the student picks one, the running semester is selected; 'all' shows every semester.
+  const [picked, setPicked] = useState<string | null>(null);
+  const semesterId = picked ?? semesters.find((s) => s.isActive)?.id ?? 'all';
+  const filter = semesterId === 'all' ? undefined : semesterId;
+  const ready = !all.isLoading;
   const { data, isLoading, isError, error } = useQuery({
-    queryKey: ['my-results'],
-    queryFn: getMyResults,
+    queryKey: ['my-results', semesterId],
+    queryFn: () => getMyResults(filter),
+    enabled: ready,
   });
   const examMarks = useQuery({
-    queryKey: ['my-exam-marks'],
-    queryFn: getMyExamMarks,
+    queryKey: ['my-exam-marks', semesterId],
+    queryFn: () => getMyExamMarks(filter),
+    enabled: ready,
   });
 
   return (
     <div className="space-y-6">
       <PageHeading
         title="Results"
-        description="Your semester results per course."
+        description="Your results per course, for the semester you select (the current semester by default)."
         backHref="/student"
         backLabel="Dashboard"
+        actions={
+          <>
+            <CurrentSemesterBadge />
+            <select
+              aria-label="Semester"
+              value={semesterId}
+              onChange={(e) => setPicked(e.target.value)}
+              className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+            >
+              {semesters.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} · {s.academicYear}
+                  {s.isActive ? ' (current)' : ''}
+                </option>
+              ))}
+              <option value="all">All semesters</option>
+            </select>
+          </>
+        }
       />
 
       {(data?.withheld || examMarks.data?.withheld) ? (
@@ -46,7 +77,10 @@ export default function StudentResultsPage() {
           <CardTitle className="flex items-center gap-2">
             <GraduationCap className="h-5 w-5" /> Semester results
           </CardTitle>
-          <CardDescription>{data?.results.length ?? 0} courses graded</CardDescription>
+          <CardDescription>
+            {data?.results.length ?? 0} courses graded
+            {semesterId !== 'all' ? ` · ${semesters.find((s) => s.id === semesterId)?.name ?? ''}` : ' · all semesters'}
+          </CardDescription>
         </CardHeader>
         <CardContent>
           {isLoading ? (
@@ -88,85 +122,97 @@ export default function StudentResultsPage() {
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <ClipboardList className="h-5 w-5" /> Released exam marks
-          </CardTitle>
-          <CardDescription>Marks from released exams (midterms, CATs, attendance release automatically; final exams release once the administration completes the review).</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {examMarks.isLoading ? (
-            <div className="space-y-2">
-              {[...Array(2)].map((_, i) => (
-                <Skeleton key={i} className="h-10" />
-              ))}
-            </div>
-          ) : !examMarks.data?.courses?.length ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">No released exam marks yet.</p>
-          ) : (
-            <div className="space-y-4">
-              {examMarks.data.courses.map((c) => (
-                <div key={c.course.id}>
-                  <p className="mb-2 text-sm font-semibold">{c.course.code} — {c.course.title}</p>
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Exam</TableHead>
-                        <TableHead>Type</TableHead>
-                        <TableHead className="text-right">Score</TableHead>
-                        <TableHead className="text-right">Max</TableHead>
-                        <TableHead>Date</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {c.exams.map((e) => (
-                        <TableRow key={e.examId}>
-                          <TableCell className="font-medium">{e.title}</TableCell>
-                          <TableCell>{e.type === 'MIDTERM' ? 'Midterm (20%)' : e.type === 'CAT' ? 'CAT' : e.type === 'ATTENDANCE' ? 'Attendance' : e.type}</TableCell>
-                          <TableCell className="text-right tabular-nums">{e.score}</TableCell>
-                          <TableCell className="text-right text-muted-foreground">{e.maxMarks}</TableCell>
-                          <TableCell className="text-muted-foreground">{e.date ? new Date(e.date).toLocaleDateString() : '—'}</TableCell>
+      {examMarks.data?.finalWithheld ? (
+        <div className="rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+          Final exam marks: {examMarks.data.finalWithheld}
+        </div>
+      ) : null}
+
+      <div>
+        <h2 className="flex items-center gap-2 text-lg font-semibold">
+          <ClipboardList className="h-5 w-5" /> Released marks
+        </h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Marks for each semester, kept apart. Mid-terms, CATs, assignments and quizzes appear as soon as your lecturer
+          enters them; final exams appear once the administration publishes the results.
+        </p>
+      </div>
+
+      {examMarks.isLoading ? (
+        <div className="space-y-2">
+          {[...Array(2)].map((_, i) => (
+            <Skeleton key={i} className="h-10" />
+          ))}
+        </div>
+      ) : !examMarks.data?.semesters?.length ? (
+        <Card>
+          <CardContent className="py-8 text-center text-sm text-muted-foreground">No released marks yet.</CardContent>
+        </Card>
+      ) : (
+        examMarks.data.semesters.map((sem) => (
+          <Card key={sem.id}>
+            <CardHeader>
+              <CardTitle className="flex flex-wrap items-center gap-2 text-base">
+                {sem.name} · {sem.academicYear}
+                {sem.isActive ? <Badge>Current semester</Badge> : <Badge variant="outline">Past semester</Badge>}
+              </CardTitle>
+              <CardDescription>
+                {sem.courses.length} course{sem.courses.length === 1 ? '' : 's'}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-6">
+              {sem.courses.map((c) => (
+                <div key={c.course.id} className="space-y-3 rounded-lg border p-4">
+                  <p className="text-sm font-semibold">
+                    <span className="font-mono text-primary">{c.course.code}</span> — {c.course.title}
+                  </p>
+                  {c.exams.length > 0 && (
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Exam</TableHead>
+                          <TableHead>Type</TableHead>
+                          <TableHead className="text-right">Score</TableHead>
+                          <TableHead className="text-right">Max</TableHead>
+                          <TableHead>Date</TableHead>
                         </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
+                      </TableHeader>
+                      <TableBody>
+                        {c.exams.map((e) => (
+                          <TableRow key={e.examId}>
+                            <TableCell className="font-medium">{e.title}</TableCell>
+                            <TableCell>{e.type === 'MIDTERM' ? 'Midterm' : e.type === 'CAT' ? 'CAT' : e.type === 'ATTENDANCE' ? 'Attendance' : e.type === 'FINAL' ? 'Final exam' : e.type}</TableCell>
+                            <TableCell className="text-right tabular-nums">{e.score}</TableCell>
+                            <TableCell className="text-right text-muted-foreground">{e.maxMarks}</TableCell>
+                            <TableCell className="text-muted-foreground">{e.date ? new Date(e.date).toLocaleDateString() : '—'}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  )}
+                  {c.items.length > 0 && (
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Assessment item</TableHead>
+                          <TableHead className="text-right">Points</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {c.items.map((i) => (
+                          <TableRow key={i.id}>
+                            <TableCell>{i.name}</TableCell>
+                            <TableCell className="text-right tabular-nums">{i.score} / {i.maxMarks}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  )}
                 </div>
               ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {Boolean(examMarks.data?.assessmentItems?.length) && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Assessment points</CardTitle>
-            <CardDescription>Quizzes, assignments and other work, as your lecturers enter them.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Course</TableHead>
-                  <TableHead>Semester</TableHead>
-                  <TableHead>Item</TableHead>
-                  <TableHead className="text-right">Points</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {examMarks.data!.assessmentItems.map((i) => (
-                  <TableRow key={i.id}>
-                    <TableCell className="font-medium">{i.course}</TableCell>
-                    <TableCell className="text-muted-foreground">{i.semester}</TableCell>
-                    <TableCell>{i.name}</TableCell>
-                    <TableCell className="text-right tabular-nums">{i.score} / {i.maxMarks}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
+        ))
       )}
     </div>
   );

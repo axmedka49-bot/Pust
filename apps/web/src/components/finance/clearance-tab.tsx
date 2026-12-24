@@ -286,7 +286,7 @@ function RulesPart() {
   const canManage = useCanManage();
   const policies = useQuery({ queryKey: ['finance-clearance-policies'], queryFn: clearancePolicies });
   const save = useMutation({
-    mutationFn: ({ purpose, data }: { purpose: ClearancePurpose; data: { required?: boolean; allowedBalance?: number; overdueOnly?: boolean } }) =>
+    mutationFn: ({ purpose, data }: { purpose: ClearancePurpose; data: { required?: boolean; allowedBalance?: number; overdueOnly?: boolean; minPaidPercent?: number } }) =>
       updateClearancePolicy(purpose, data),
     onSuccess: () => {
       toast.success('Rule saved');
@@ -300,7 +300,8 @@ function RulesPart() {
   const WHERE: Record<ClearancePurpose, string> = {
     REGISTRATION: 'Blocks semester registration (staff can waive it with a reason).',
     EXAMINATION: 'Shows who may sit examinations. Exam staff check this list; nothing is blocked automatically.',
-    RESULTS: 'Holds back a student’s results, exam marks and transcript until cleared.',
+    RESULTS: 'Holds back results in two steps: marks entered during the semester (mid-term, assignments) open once the student has paid the share set below, and final results and the transcript open only when the balance is paid.',
+    ATTENDANCE: 'Stops lecturers recording attendance for students who have not paid. Set a share below, or leave 0 to stop only students who have paid nothing at all.',
     GRADUATION: 'Blocks confirming a graduation unless a reason is recorded.',
   };
 
@@ -317,10 +318,35 @@ function RulesPart() {
               <input type="checkbox" disabled={!canManage || save.isPending} checked={p.overdueOnly} onChange={(e) => save.mutate({ purpose: p.purpose, data: { overdueOnly: e.target.checked } })} />
               Count only invoices already past their due date
             </label>
+            {p.purpose === 'RESULTS' || p.purpose === 'ATTENDANCE' ? (
+              <PercentInput
+                label={p.purpose === 'RESULTS' ? 'Share of fees to pay before interim marks open (%)' : 'Share of fees to pay before attendance is recorded (%)'}
+                hint={p.purpose === 'RESULTS' ? 'e.g. 50 for half the semester tuition; 0 shows interim marks to everyone.' : '0 = stop only students who have paid nothing.'}
+                value={p.minPaidPercent ?? 0}
+                disabled={!canManage || save.isPending}
+                onSave={(v) => save.mutate({ purpose: p.purpose, data: { minPaidPercent: v } })}
+              />
+            ) : null}
+            {p.purpose !== 'ATTENDANCE' ? (
             <BalanceInput value={p.allowedBalance} disabled={!canManage || save.isPending} onSave={(v) => save.mutate({ purpose: p.purpose, data: { allowedBalance: v } })} />
+            ) : null}
           </div>
         </CardShell>
       ))}
+    </div>
+  );
+}
+
+function PercentInput({ label, hint, value, disabled, onSave }: { label: string; hint: string; value: number; disabled: boolean; onSave: (v: number) => void }) {
+  const [draft, setDraft] = useState(String(value));
+  return (
+    <div className="space-y-1">
+      <Label>{label}</Label>
+      <div className="flex items-center gap-2">
+        <Input type="number" min="0" max="100" className="w-28" value={draft} onChange={(e) => setDraft(e.target.value)} disabled={disabled} />
+        <Button size="sm" variant="outline" disabled={disabled || Number(draft) === value || draft === '' || Number(draft) > 100} onClick={() => onSave(Number(draft))}>Save</Button>
+      </div>
+      <p className="text-xs text-muted-foreground">{hint}</p>
     </div>
   );
 }

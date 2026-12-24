@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { mySchedule, type WeeklySlot } from '@/lib/timetable-api';
+import { CurrentSemesterBadge } from '@/components/current-semester-badge';
 import { PageHeading } from '@/components/page-heading';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { EmptyState, ErrorState, LoadingState } from '@/components/data/states';
@@ -28,7 +29,7 @@ export default function StudentTimetablePage() {
 
   return (
     <div className="space-y-6">
-      <PageHeading title="Timetable" description="Your weekly classes." backHref="/student" backLabel="Dashboard" />
+      <PageHeading title="Timetable" description="Your weekly classes." backHref="/student" backLabel="Dashboard" actions={<CurrentSemesterBadge />} />
 
       {query.isLoading ? (
         <LoadingState />

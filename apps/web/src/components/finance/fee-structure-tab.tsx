@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Tag } from 'lucide-react';
+import { Pencil, Plus, Tag } from 'lucide-react';
 import {
   createFeeStructure,
   listFeeStructures,
@@ -40,6 +40,8 @@ export function FeeStructureTab() {
   const [semesterNumber, setSemesterNumber] = useState('');
   const [batchId, setBatchId] = useState('');
   const [studentType, setStudentType] = useState<'ALL' | 'NEW' | 'CONTINUING'>('ALL');
+  // Set while an existing fee is being edited in the form above.
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const list = useQuery({
     queryKey: ['finance-fee-structures', search, type],
@@ -53,6 +55,71 @@ export function FeeStructureTab() {
 
   const { rows: feeRows, pager } = usePaged(list.data ?? [], 'fee structures');
   const invalidate = () => qc.invalidateQueries({ queryKey: ['finance-fee-structures'] });
+
+  const resetForm = () => {
+    setEditingId(null);
+    setCode('');
+    setName('');
+    setDescription('');
+    setAmount('');
+    setFeeType('TUITION');
+    setFrequency('PER_SEMESTER');
+    setApplyTo('ALL');
+    setProgramId('');
+    setFacultyId('');
+    setDepartmentId('');
+    setYearOfStudy('');
+    setAcademicYearId('');
+    setSemesterNumber('');
+    setBatchId('');
+    setStudentType('ALL');
+  };
+
+  const startEdit = (fee: FeeStructure) => {
+    setEditingId(fee.id);
+    setCode(fee.code);
+    setName(fee.name);
+    setDescription(fee.description ?? '');
+    setAmount(String(fee.amount));
+    setFeeType(fee.type);
+    setFrequency(fee.frequency);
+    setApplyTo(fee.applyTo);
+    setProgramId(fee.programId ?? fee.program?.id ?? '');
+    setFacultyId(fee.facultyId ?? fee.faculty?.id ?? '');
+    setDepartmentId(fee.departmentId ?? fee.department?.id ?? '');
+    setYearOfStudy(fee.yearOfStudy ? String(fee.yearOfStudy) : '');
+    setAcademicYearId(fee.academicYearId ?? fee.academicYear?.id ?? '');
+    setSemesterNumber(fee.semesterNumber ? String(fee.semesterNumber) : '');
+    setBatchId(fee.batchId ?? fee.batch?.id ?? '');
+    setStudentType(fee.studentType);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const update = useMutation({
+    // Empty scope fields are sent as null so a narrowing that was removed really is removed.
+    mutationFn: () =>
+      updateFeeStructure(editingId!, {
+        code,
+        name,
+        description: description || null,
+        type: feeType,
+        amount: Number(amount),
+        frequency,
+        applyTo,
+        programId: applyTo === 'PROGRAM' ? programId || null : null,
+        facultyId: applyTo === 'FACULTY' ? facultyId || null : null,
+        departmentId: applyTo === 'DEPARTMENT' ? departmentId || null : null,
+        yearOfStudy: applyTo === 'YEAR_OF_STUDY' && yearOfStudy ? Number(yearOfStudy) : null,
+        academicYearId: academicYearId || null,
+        semesterNumber: semesterNumber ? Number(semesterNumber) : null,
+        batchId: batchId || null,
+        studentType,
+      }),
+    onSuccess: () => {
+      resetForm();
+      invalidate();
+    },
+  });
 
   const create = useMutation({
     mutationFn: () =>
@@ -74,18 +141,7 @@ export function FeeStructureTab() {
         studentType,
       }),
     onSuccess: () => {
-      setCode('');
-      setName('');
-      setDescription('');
-      setAmount('');
-      setProgramId('');
-      setFacultyId('');
-      setDepartmentId('');
-      setYearOfStudy('');
-      setAcademicYearId('');
-      setSemesterNumber('');
-      setBatchId('');
-      setStudentType('ALL');
+      resetForm();
       invalidate();
     },
   });
@@ -98,9 +154,13 @@ export function FeeStructureTab() {
   return (
     <div className="space-y-6">
       <CardShell
-        title="Add fee structure"
-        description="Define a fee template. When billed to a student it becomes an invoice."
-        icon={<Plus className="h-5 w-5" />}
+        title={editingId ? 'Edit fee structure' : 'Add fee structure'}
+        description={
+          editingId
+            ? 'Changes apply to fees billed from now on. Invoices already issued keep their amounts.'
+            : 'Define a fee template. When billed to a student it becomes an invoice.'
+        }
+        icon={editingId ? <Pencil className="h-5 w-5" /> : <Plus className="h-5 w-5" />}
       >
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <div className="space-y-1.5">
@@ -217,10 +277,20 @@ export function FeeStructureTab() {
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <Input placeholder="Description (optional)" value={description} onChange={(e) => setDescription(e.target.value)} className="max-w-md" />
-          <Button size="sm" onClick={() => create.mutate()} disabled={create.isPending || !code || !name || !amount}>
-            {create.isPending ? 'Saving…' : 'Save fee'}
+          <Button
+            size="sm"
+            onClick={() => (editingId ? update.mutate() : create.mutate())}
+            disabled={create.isPending || update.isPending || !code || !name || !amount}
+          >
+            {create.isPending || update.isPending ? 'Saving…' : editingId ? 'Update fee' : 'Save fee'}
           </Button>
+          {editingId ? (
+            <Button size="sm" variant="ghost" onClick={resetForm} disabled={update.isPending}>
+              Cancel
+            </Button>
+          ) : null}
           {create.isError ? <span className="text-sm text-destructive">{(create.error as Error).message}</span> : null}
+          {update.isError ? <span className="text-sm text-destructive">{(update.error as Error).message}</span> : null}
         </div>
       </CardShell>
 
@@ -264,7 +334,10 @@ export function FeeStructureTab() {
                 <TableCell>
                   <StatusBadge status={fee.active ? 'ACTIVE' : 'INACTIVE'} />
                 </TableCell>
-                <TableCell>
+                <TableCell className="whitespace-nowrap">
+                  <Button variant="ghost" size="sm" onClick={() => startEdit(fee)}>
+                    <Pencil className="mr-1 h-3.5 w-3.5" /> Edit
+                  </Button>
                   <Button variant="ghost" size="sm" onClick={() => toggle.mutate(fee)}>
                     {fee.active ? 'Disable' : 'Enable'}
                   </Button>
