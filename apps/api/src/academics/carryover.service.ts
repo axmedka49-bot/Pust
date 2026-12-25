@@ -258,6 +258,25 @@ export class CarryoverService {
     return record;
   }
 
+  /**
+   * Registers every course the student has failed and not yet made up. Returns how many
+   * there were, and why any of them could not be registered.
+   */
+  async registerFailed(studentProfileId: string, semesterId: string, actorId: string) {
+    const results = await publishedResults(this.prisma, [studentProfileId]);
+    const failed = outstandingResults(results, await this.prisma.courseEquivalency.findMany());
+    const refused: string[] = [];
+    for (const { courseId, course } of failed) {
+      try {
+        await this.register(studentProfileId, { courseId, semesterId }, actorId);
+      } catch (error) {
+        if (!(error instanceof BadRequestException)) throw error;
+        refused.push(`${course.code}: ${error.message}`);
+      }
+    }
+    return { failed: failed.length, refused };
+  }
+
   /** Withdraws a carryover that has no result yet. An unpaid fee is cancelled with it. */
   async cancel(id: string, actorId: string) {
     const registration = await this.prisma.studentEnrollment.findUnique({ where: { id } });

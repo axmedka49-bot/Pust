@@ -51,6 +51,8 @@ const classOf = (s: Student, semesterId: string) =>
 /** Registering students for a semester. Separate from batch membership. */
 import { closeGraded, dropRegistrations, registerCourse } from './course-registration.util';
 import { unseat } from './class.util';
+import { CarryoverService } from './carryover.service';
+import { outstandingResults, publishedResults } from './results.util';
 
 @Injectable()
 export class SemesterRegistrationService {
@@ -59,6 +61,7 @@ export class SemesterRegistrationService {
     private readonly audit: AuditService,
     private readonly clearance: ClearanceService,
     private readonly finance: FinanceService,
+    private readonly carryover: CarryoverService,
   ) {}
 
   policy() {
@@ -212,6 +215,11 @@ export class SemesterRegistrationService {
             : 0;
         });
         registered++;
+        // Beyond the last semester there is nothing new to take, only what was failed.
+        if (result.extra && options.registerCourses && semester.type === 'REGULAR') {
+          const retakes = await this.carryover.registerFailed(student.id, semester.id, actorId ?? '');
+          courses += retakes.failed - retakes.refused.length;
+        }
         // Billing must never undo a registration that already succeeded.
         await this.finance.autoBill(student.id, semester.id, actorId).catch(() => undefined);
       } catch (error) {
@@ -249,6 +257,10 @@ export class SemesterRegistrationService {
   private async assess(semester: Semester, students: Student[]) {
     const policy = await this.policy();
     const clearances = await this.clearance.evaluate(students.map((s) => s.id), 'REGISTRATION');
+    const [results, equivalencies] = await Promise.all([
+      publishedResults(this.prisma, students.map((s) => s.id)),
+      this.prisma.courseEquivalency.findMany(),
+    ]);
     const today = new Date(new Date().toISOString().slice(0, 10));
 
     const shared: string[] = [];
@@ -272,7 +284,14 @@ export class SemesterRegistrationService {
       const summer = semester.type === 'SUMMER';
       const next = summer ? Math.max(reached, 1) : repeating ? Math.max(reached, 1) : reached + 1;
       const registered = Boolean(existing && existing.status !== 'WITHDRAWN');
-      const semesterNumber = registered ? (existing!.semesterNumber ?? next) : next;
+      // A student who still has a failed course may register after the last semester to make it up.
+      const total = s.academicProgram?.totalSemesters;
+      const extra =
+        !summer &&
+        total !== undefined &&
+        next > total &&
+        outstandingResults(results.filter((r) => r.studentProfileId === s.id), equivalencies).length > 0;
+      const semesterNumber = registered ? (existing!.semesterNumber ?? next) : extra ? total! : next;
       const clear = clearances.get(s.id)!;
       const balance = clear.balance;
 
@@ -305,6 +324,7 @@ export class SemesterRegistrationService {
         semesterNumber,
         balance,
         clearance: clear.status,
+        extra,
         issues,
         eligible: !issues.length,
       };

@@ -3,6 +3,7 @@ import { Prisma, ProgressionOutcome, ProgressionPolicy, ProgressionRunStatus } f
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { SemesterRegistrationService } from './semester-registration.service';
+import { CarryoverService } from './carryover.service';
 import { bestAttempts, gpa, outstandingResults, publishedResults } from './results.util';
 
 export interface RunScope {
@@ -26,6 +27,7 @@ export class ProgressionService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly registrations: SemesterRegistrationService,
+    private readonly carryover: CarryoverService,
   ) {}
 
   // ------------------------------------------------------------ rules
@@ -276,7 +278,12 @@ export class ProgressionService {
         if (result.failed.length) {
           await this.note(entry.id, `Not registered for the next semester: ${result.failed[0].reason}`);
           summary.errors++;
-        } else summary.moved++;
+        } else {
+          summary.moved++;
+          if (registerCourses && entry.decision === 'REPEAT') {
+            await this.retake(entry, run.toSemesterId, actorId);
+          }
+        }
       } catch (error) {
         // One student's problem must not stop the rest.
         const message = error instanceof BadRequestException ? error.message : 'Unexpected error';
@@ -294,6 +301,16 @@ export class ProgressionService {
     });
     await this.trace('execute', id, actorId, summary);
     return summary;
+  }
+
+  /**
+   * A repeating student has already taken the courses of that semester, so ordinary
+   * registration adds nothing: the failed ones are registered again as carryovers.
+   */
+  private async retake(entry: { id: string; studentProfileId: string }, semesterId: string, actorId: string) {
+    const { failed, refused } = await this.carryover.registerFailed(entry.studentProfileId, semesterId, actorId);
+    if (!failed) await this.note(entry.id, 'Repeating with no failed course, so no courses were registered');
+    else if (refused.length) await this.note(entry.id, `Courses not registered again. ${refused.join('; ')}`);
   }
 
   /** Changes an executed decision, with a reason, and renumbers the new registration. */

@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { StudentStatus } from '@prisma/client';
 import { AcademicOperationsService } from '../academics/academic-operations.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -34,6 +34,19 @@ export class GraduationService {
   async graduate(studentProfileId: string, dto: GraduateStudentDto, actorId?: string) {
     const profile = await this.prisma.studentProfile.findUnique({ where: { id: studentProfileId } });
     if (!profile) throw new NotFoundException('Student profile not found');
+    // The screen only offers eligible students, but the rule has to hold here too.
+    const awarded = await this.prisma.studentGraduation.findUnique({ where: { studentProfileId } });
+    if (!awarded) {
+      const { eligible, requirements } = await this.ops.auditStudentById(studentProfileId);
+      if (!eligible) {
+        const missing = requirements.missingCourses.length
+          ? `; not passed: ${requirements.missingCourses.join(', ')}`
+          : '';
+        throw new BadRequestException(
+          `Not eligible to graduate: ${requirements.earnedCredits} of ${requirements.requiredCredits} credits${missing}`,
+        );
+      }
+    }
     // Money owed stops a graduation unless someone with the authority writes down why it goes ahead.
     const money = await this.clearance.ensure(studentProfileId, 'GRADUATION', dto.clearanceOverrideReason);
 
