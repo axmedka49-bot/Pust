@@ -31,7 +31,8 @@ export interface Registration {
   studentProfileId: string;
   courseId: string;
   semesterId: string | null;
-  sectionId: string | null;
+  /** The student's classes in that semester. */
+  sectionIds: string[];
 }
 
 export interface Window {
@@ -74,7 +75,7 @@ export function audience(s: Session, registrations: Registration[]) {
         (r) =>
           r.courseId === s.courseId &&
           (!s.semesterId || !r.semesterId || r.semesterId === s.semesterId) &&
-          (!s.sectionId || r.sectionId === s.sectionId),
+          (!s.sectionId || r.sectionIds.includes(s.sectionId)),
       )
       .map((r) => r.studentProfileId),
   );
@@ -97,7 +98,7 @@ export function clashes(a: Session, b: Session, context: Context): ConflictDraft
     add('LECTURER', `The lecturer is already teaching ${name(b)}, ${when(b)}`);
   }
   if (a.sectionId && a.sectionId === b.sectionId) {
-    add('STUDENT', `The section already has ${name(b)}, ${when(b)}`);
+    add('STUDENT', `The class already has ${name(b)}, ${when(b)}`);
   } else {
     const first = audience(a, context.registrations);
     const shared = [...audience(b, context.registrations)].filter((id) => first.has(id)).length;

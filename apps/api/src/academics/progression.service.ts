@@ -147,7 +147,7 @@ export class ProgressionService {
       status: 'ACTIVE',
       programId: scope.programId || undefined,
       batchId: scope.batchId || undefined,
-      sectionId: scope.sectionId || undefined,
+      classMemberships: scope.sectionId ? { some: { sectionId: scope.sectionId } } : undefined,
     };
     if (!scope.programId && scope.departmentId) student.academicProgram = { departmentId: scope.departmentId };
     else if (!scope.programId && scope.facultyId) {

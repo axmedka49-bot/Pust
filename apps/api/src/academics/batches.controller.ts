@@ -8,7 +8,6 @@ import {
   IsString,
   IsUUID,
   MaxLength,
-  ValidateIf,
 } from 'class-validator';
 import { Permission } from '@university-erp/shared';
 import { Permissions } from '../common/decorators/permissions.decorator';
@@ -31,10 +30,8 @@ class AssignDto extends MembersDto {
 }
 
 class SectionDto extends MembersDto {
-  /** Null removes the students from their section. */
-  @ValidateIf((o) => o.sectionId !== null)
   @IsUUID()
-  sectionId: string | null;
+  sectionId: string;
 }
 
 class RemoveDto extends MembersDto {

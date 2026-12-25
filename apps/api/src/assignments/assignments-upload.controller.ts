@@ -1,3 +1,4 @@
+import { registrationsOf, teachingOf } from '../lecturers/teaching';
 import { BadRequestException, Controller, ForbiddenException, Get, Param, Post, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -72,14 +73,27 @@ export class AssignmentStreamController {
     const office =
       permissions.includes(Permission.MANAGE_ASSIGNMENTS) && permissions.includes(Permission.MANAGE_ACADEMIC);
     if (!office) {
-      const taught = { OR: [{ courseAssignments: { some: { lecturerId: userId } } }, { timetableSlots: { some: { lecturerId: userId } } }] };
-      const allowed = await this.prisma.assignmentSubmission.findFirst({
-        where: {
-          url: `/api/v1/assignments/uploads/stream/${safe}`,
-          OR: [{ studentProfile: { userId } }, { assignment: { course: taught } }],
+      const submission = await this.prisma.assignmentSubmission.findFirst({
+        where: { url: `/api/v1/assignments/uploads/stream/${safe}` },
+        select: {
+          studentProfileId: true,
+          studentProfile: { select: { userId: true } },
+          assignment: { select: { courseId: true } },
         },
-        select: { id: true },
       });
+      let allowed = submission?.studentProfile.userId === userId;
+      if (submission && !allowed) {
+        // A lecturer opens the work of the students in their own classes only.
+        const teaching = await teachingOf(this.prisma, userId, {});
+        allowed = Boolean(
+          await this.prisma.studentEnrollment.count({
+            where: {
+              AND: [registrationsOf(teaching, submission.assignment.courseId)],
+              studentProfileId: submission.studentProfileId,
+            },
+          }),
+        );
+      }
       if (!allowed) throw new ForbiddenException('You do not have access to this file');
     }
     const filePath = join(UPLOADS_DIR, safe);

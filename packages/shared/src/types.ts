@@ -23,6 +23,8 @@ export interface AuthUser {
   campusId: string | null;
   emailVerified: boolean;
   twoFactorEnabled: boolean;
+  /** Signed in with a starting password: nothing else works until it is changed. */
+  mustChangePassword: boolean;
 }
 
 export interface LoginRequest {

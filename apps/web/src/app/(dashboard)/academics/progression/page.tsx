@@ -91,7 +91,7 @@ export default function ProgressionPage() {
           <Select label="Department" all="All" rows={departments.data?.filter((d) => !f.facultyId || d.facultyId === f.facultyId)} value={f.departmentId} onChange={(v) => set({ departmentId: v, programId: '', batchId: '', sectionId: '' })} />
           <Select label="Program" all="All" rows={programs.data?.filter((p) => !f.departmentId || p.departmentId === f.departmentId)} value={f.programId} onChange={(v) => set({ programId: v, batchId: '', sectionId: '' })} />
           <Select label="Batch" all="All" rows={batches.data?.filter((b) => !f.programId || b.programId === f.programId)} value={f.batchId} onChange={(v) => set({ batchId: v, sectionId: '' })} />
-          <Select label="Section" all="All" rows={f.batchId ? sections.data?.filter((s) => s.batchId === f.batchId) : []} value={f.sectionId} onChange={(v) => set({ sectionId: v })} />
+          <Select label="Class" all="All" rows={f.batchId ? sections.data?.filter((s) => s.batchId === f.batchId && (!f.fromSemesterId || s.semesterId === f.fromSemesterId)) : []} value={f.sectionId} onChange={(v) => set({ sectionId: v })} />
         </div>
         <Button disabled={!f.fromSemesterId || !f.toSemesterId || create.isPending} onClick={() => create.mutate()}>
           {create.isPending ? 'Evaluating…' : 'Evaluate students'}

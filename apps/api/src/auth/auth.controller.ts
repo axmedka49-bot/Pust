@@ -13,6 +13,7 @@ import { Request } from 'express';
 import { AuthUser } from '@university-erp/shared';
 import { AuthService } from './auth.service';
 import type { LoginResult } from './auth.service';
+import { AllowBeforePasswordChange } from '../common/decorators/allow-password-change.decorator';
 import { Public } from '../common/decorators/public.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import {
@@ -67,6 +68,7 @@ export class AuthController {
   }
 
   @ApiBearerAuth()
+  @AllowBeforePasswordChange()
   @Get('me')
   @ApiOperation({ summary: 'Return the current user, roles and permissions' })
   me(@CurrentUser('id') userId: string): Promise<AuthUser> {
@@ -74,6 +76,7 @@ export class AuthController {
   }
 
   @ApiBearerAuth()
+  @AllowBeforePasswordChange()
   @Post('logout')
   @ApiOperation({ summary: 'Stateless logout (client discards tokens)' })
   logout(@Req() _req: Request): { loggedOut: boolean } {
@@ -132,6 +135,7 @@ export class AuthController {
   }
 
   @ApiBearerAuth()
+  @AllowBeforePasswordChange()
   @Post('password/change')
   @ApiOperation({ summary: 'Change password (authenticated user provides current + new password)' })
   changePassword(@CurrentUser('id') userId: string, @Body() dto: ChangePasswordDto) {

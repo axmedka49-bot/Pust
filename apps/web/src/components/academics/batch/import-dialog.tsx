@@ -15,7 +15,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import type { MembershipDialogProps } from './add-students-dialog';
-import { selectCls } from './types';
+import { classLabel, openClasses, selectCls } from './types';
 
 interface Result {
   assigned: number;
@@ -100,11 +100,11 @@ export function ImportDialog({ batchId, sections, open, onClose, onDone }: Membe
               onChange={(e) => setText(e.target.value)}
               placeholder={'STU-2026-0001\nSTU-2026-0002'}
             />
-            <select aria-label="Section" className={selectCls} value={sectionId} onChange={(e) => setSectionId(e.target.value)}>
-              <option value="">No section yet</option>
-              {sections.map((s) => (
+            <select aria-label="Class" className={selectCls} value={sectionId} onChange={(e) => setSectionId(e.target.value)}>
+              <option value="">No class yet</option>
+              {openClasses(sections).map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.name}
+                  {classLabel(s)}
                 </option>
               ))}
             </select>

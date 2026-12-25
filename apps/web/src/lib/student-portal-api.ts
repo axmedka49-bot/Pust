@@ -123,6 +123,19 @@ export interface NotificationItem {
   createdAt: string;
 }
 
+export interface MyProfile {
+  studentId: string;
+  status: string;
+  user: { firstName: string; lastName: string; email: string };
+  program: string | null;
+  department: string | null;
+  campus: { name: string } | null;
+  yearOfStudy: number | null;
+  currentSemester: { name: string; academicYear: { name: string } } | null;
+  currentGpa: number | null;
+}
+
+export const getMyProfile = () => api<MyProfile>('/api/v1/students/me/profile');
 export const getMyCourses = () => api<{ studentId: string; courses: Course[] }>('/api/v1/students/me/courses');
 export const getMyAttendance = () =>
   api<{ studentId: string; records: AttendanceRecord[]; summaries: AttendanceSummary[] }>('/api/v1/students/me/attendance');

@@ -30,7 +30,7 @@ const studentInclude = {
   user: { select: { firstName: true, lastName: true } },
   academicProgram: { select: { code: true, totalSemesters: true } },
   batch: { select: { name: true } },
-  section: { select: { name: true } },
+  classMemberships: { select: { semesterId: true, section: { select: { name: true } } } },
   semesterEnrollments: {
     select: {
       id: true,
@@ -45,8 +45,12 @@ const studentInclude = {
 
 type Student = Prisma.StudentProfileGetPayload<{ include: typeof studentInclude }>;
 
+const classOf = (s: Student, semesterId: string) =>
+  s.classMemberships.find((m) => m.semesterId === semesterId)?.section.name ?? null;
+
 /** Registering students for a semester. Separate from batch membership. */
 import { closeGraded, dropRegistrations, registerCourse } from './course-registration.util';
+import { unseat } from './class.util';
 
 @Injectable()
 export class SemesterRegistrationService {
@@ -142,6 +146,7 @@ export class SemesterRegistrationService {
         where: { id },
         data: { status: 'WITHDRAWN', withdrawnAt: new Date() },
       });
+      await unseat(tx, [record.studentProfileId], actorId, { where: { semesterId: record.semesterId }, reason });
       await closeGraded(tx, record.studentProfileId);
       await dropRegistrations(tx, {
         studentProfileId: record.studentProfileId,
@@ -180,7 +185,7 @@ export class SemesterRegistrationService {
         status: 'ENROLLED' as const,
         semesterNumber: result.semesterNumber,
         batchName: student.batch?.name ?? null,
-        sectionName: student.section?.name ?? null,
+        sectionName: classOf(student, semester.id),
         registeredBy: actorId,
         overrideReason: result.issues.length ? reason : null,
         enrolledAt: new Date(),
@@ -294,7 +299,7 @@ export class SemesterRegistrationService {
         name: `${s.user.firstName} ${s.user.lastName}`,
         program: s.academicProgram?.code ?? null,
         batch: s.batch?.name ?? null,
-        section: s.section?.name ?? null,
+        section: classOf(s, semester.id),
         registrationId: existing?.id ?? null,
         registrationStatus: existing?.status ?? null,
         semesterNumber,
@@ -310,7 +315,7 @@ export class SemesterRegistrationService {
     const where: Prisma.StudentProfileWhereInput = {
       programId: f.programId || undefined,
       batchId: f.batchId || undefined,
-      sectionId: f.sectionId || undefined,
+      classMemberships: f.sectionId ? { some: { sectionId: f.sectionId } } : undefined,
     };
     if (!f.programId && f.departmentId) where.academicProgram = { departmentId: f.departmentId };
     else if (!f.programId && f.facultyId) where.academicProgram = { department: { facultyId: f.facultyId } };

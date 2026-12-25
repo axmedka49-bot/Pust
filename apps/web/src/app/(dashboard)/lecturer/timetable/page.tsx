@@ -45,7 +45,7 @@ export default function LecturerTimetablePage() {
                       <TableHead>Day</TableHead>
                       <TableHead>Time</TableHead>
                       <TableHead>Course</TableHead>
-                      <TableHead>Section</TableHead>
+                      <TableHead>Class</TableHead>
                       <TableHead>Room</TableHead>
                     </TableRow>
                   </TableHeader>

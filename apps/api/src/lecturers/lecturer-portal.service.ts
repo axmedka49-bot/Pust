@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -25,6 +26,7 @@ import { programCourses } from '../academics/curriculum.util';
 import { ClearanceService } from '../finance/clearance.service';
 import { components, ensureExam, recompute } from '../exams/mark-components';
 import { ItemScoreInput, listItems, saveItemScores } from '../exams/assessment-items';
+import { classesOf, NOTHING, registrationsOf, Teaching, teachingOf } from './teaching';
 
 /** Only the running (ACTIVE) semester is visible in the lecturer portal; ended ones drop out. */
 const CURRENT_SEMESTER: Prisma.SemesterWhereInput = { status: 'ACTIVE' };
@@ -52,20 +54,27 @@ export class LecturerPortalService {
 
   /** Courses the lecturer teaches in the current (ACTIVE) semester: course assignments + timetable slots. */
   async myCourseIds(userId: string): Promise<string[]> {
-    const [slotRows, assignedRows] = await Promise.all([
-      this.prisma.timetableSlot.findMany({
-        where: { lecturerId: userId, OR: [{ semesterId: null }, { semester: CURRENT_SEMESTER }] },
-        select: { courseId: true },
-      }),
-      this.prisma.courseAssignment.findMany({
-        where: { lecturerId: userId, semester: CURRENT_SEMESTER },
-        select: { courseId: true },
-      }),
-    ]);
+    const teaching = await this.teaching(userId);
+    return [...new Set(teaching.map((t) => t.courseId))];
+  }
 
-    const fromSlots = new Set(slotRows.map((s) => s.courseId).filter((c): c is string => Boolean(c)));
-    const fromAssignments = new Set(assignedRows.map((a) => a.courseId));
-    return [...new Set([...fromSlots, ...fromAssignments])];
+  private teaching(userId: string, semester: Prisma.SemesterWhereInput = CURRENT_SEMESTER) {
+    return teachingOf(this.prisma, userId, semester);
+  }
+
+  /** This semester's registrations of the students the lecturer actually teaches. */
+  private async taught(userId: string, courseId?: string): Promise<Prisma.StudentEnrollmentWhereInput> {
+    return { AND: [registrationsOf(await this.teaching(userId), courseId), CURRENT_ENROLLMENT] };
+  }
+
+  /** How many of their own students are registered on each course. */
+  private async headcount(userId: string) {
+    const rows = await this.prisma.studentEnrollment.groupBy({
+      by: ['courseId'],
+      where: await this.taught(userId),
+      _count: true,
+    });
+    return new Map(rows.map((r) => [r.courseId, r._count]));
   }
 
   private async myCourse(userId: string, courseId: string) {
@@ -85,12 +94,10 @@ export class LecturerPortalService {
         where: { id: { in: courseIds } },
         select: { id: true, code: true, title: true },
       }),
-      this.prisma.assignment.count({ where: { courseId: { in: courseIds }, ...CURRENT_ASSIGNMENT } }),
-      this.prisma.assignmentSubmission.count({
-        where: { assignment: { courseId: { in: courseIds }, ...CURRENT_ASSIGNMENT }, status: { in: ['SUBMITTED', 'LATE'] } },
-      }),
+      this.prisma.assignment.count({ where: await this.myAssignments(userId) }),
+      this.prisma.assignmentSubmission.count({ where: await this.ungraded(userId) }),
       this.prisma.message.count({ where: { senderId: userId } }),
-      this.prisma.studentEnrollment.count({ where: { courseId: { in: courseIds }, status: 'REGISTERED', ...CURRENT_ENROLLMENT } }),
+      this.prisma.studentEnrollment.count({ where: { ...(await this.taught(userId)), status: 'REGISTERED' } }),
     ]);
     return {
       lecturer: { id: user.id, name: `${user.firstName} ${user.lastName}`, email: user.email },
@@ -112,25 +119,21 @@ export class LecturerPortalService {
       include: {
         departmentInfo: { select: { name: true } },
         faculty: { select: { name: true } },
-        _count: {
-          select: {
-            enrollments: { where: CURRENT_ENROLLMENT },
-            assignments: { where: CURRENT_ASSIGNMENT },
-          },
-        },
       },
       orderBy: { code: 'asc' },
     });
-    const assignments = await this.prisma.assignment.count({
-      where: { courseId: { in: courseIds }, ...CURRENT_ASSIGNMENT },
+    const headcount = await this.headcount(userId);
+    const own = await this.prisma.assignment.groupBy({
+      by: ['courseId'],
+      where: await this.myAssignments(userId),
+      _count: true,
     });
-    const ungraded = await this.prisma.assignmentSubmission.count({
-      where: { assignment: { courseId: { in: courseIds }, ...CURRENT_ASSIGNMENT }, status: { in: ['SUBMITTED', 'LATE'] } },
-    });
+    const assignments = own.reduce((sum, a) => sum + a._count, 0);
+    const ungraded = await this.prisma.assignmentSubmission.count({ where: await this.ungraded(userId) });
     return {
       lecturer: { id: user.id, name: `${user.firstName} ${user.lastName}`, email: user.email },
       courseCount: courses.length,
-      studentCount: courses.reduce((sum, c) => sum + c._count.enrollments, 0),
+      studentCount: courses.reduce((sum, c) => sum + (headcount.get(c.id) ?? 0), 0),
       assignmentCount: assignments,
       pendingGradingCount: ungraded,
       courses: courses.map((c) => ({
@@ -140,8 +143,8 @@ export class LecturerPortalService {
         credits: c.credits,
         department: c.departmentInfo?.name,
         faculty: c.faculty?.name,
-        students: c._count.enrollments,
-        assignments: c._count.assignments,
+        students: headcount.get(c.id) ?? 0,
+        assignments: own.find((a) => a.courseId === c.id)?._count ?? 0,
       })),
     };
   }
@@ -180,7 +183,7 @@ export class LecturerPortalService {
     end.setHours(23, 59, 59, 999);
 
     const roster = await this.prisma.studentEnrollment.findMany({
-      where: { courseId, status: 'REGISTERED', ...CURRENT_ENROLLMENT },
+      where: { ...(await this.taught(userId, courseId)), status: 'REGISTERED' },
       include: {
         studentProfile: {
           include: { user: { select: { id: true, firstName: true, lastName: true } } },
@@ -189,13 +192,15 @@ export class LecturerPortalService {
       orderBy: { enrolledAt: 'asc' },
     });
 
+    // Another class's register for the same day is not this one's.
+    const mine = { in: roster.map((r) => r.studentProfileId) };
     const records = await this.prisma.attendanceRecord.findMany({
-      where: { courseId, date: { gte: start, lte: end } },
+      where: { courseId, studentProfileId: mine, date: { gte: start, lte: end } },
     });
     const statusByStudent = new Map(records.map((r) => [r.studentProfileId, r.status]));
 
     const sessionRows = await this.prisma.attendanceRecord.findMany({
-      where: { courseId },
+      where: { courseId, studentProfileId: mine },
       select: { date: true },
       distinct: ['date'],
       orderBy: { date: 'desc' },
@@ -231,15 +236,16 @@ export class LecturerPortalService {
     );
 
     const everyone = await this.prisma.studentEnrollment.findMany({
-      where: { courseId, status: 'REGISTERED', ...CURRENT_ENROLLMENT },
+      where: { ...(await this.taught(userId, courseId)), status: 'REGISTERED' },
       select: { studentProfileId: true },
     });
+    const mine = { in: everyone.map((e) => e.studentProfileId) };
     // Students finance has stopped for unpaid fees get no attendance record.
     const money = await this.clearance.evaluate(everyone.map((e) => e.studentProfileId), 'ATTENDANCE');
     const enrolled = everyone.filter((e) => !money.get(e.studentProfileId)?.blocked);
     const skipped = everyone.length - enrolled.length;
     const existing = await this.prisma.attendanceRecord.findMany({
-      where: { courseId, date },
+      where: { courseId, date, studentProfileId: mine },
       select: { studentProfileId: true },
     });
 
@@ -267,7 +273,7 @@ export class LecturerPortalService {
       entityId: courseId,
       meta: { date: dto.date, saved, recorded: statusByStudent.size, skippedUnpaid: skipped },
     });
-    const rows = await this.prisma.attendanceRecord.findMany({ where: { courseId, date } });
+    const rows = await this.prisma.attendanceRecord.findMany({ where: { courseId, date, studentProfileId: mine } });
     return {
       ok: true,
       saved,
@@ -302,7 +308,12 @@ export class LecturerPortalService {
 
   async assignmentCandidates(userId: string, courseId: string, semesterId?: string, classFilter?: string) {
     await this.myCourse(userId, courseId);
-    const rows = await this.assignedEnrollments(courseId, semesterId ?? null, classFilter ?? null);
+    const audience = await this.audience(userId, courseId, semesterId, classFilter);
+    const rows = await this.assignedEnrollments(userId, {
+      courseId,
+      semesterId: semesterId ?? null,
+      ...audience,
+    });
     return {
       students: rows.map((e) => ({
         studentProfileId: e.studentProfileId,
@@ -312,10 +323,20 @@ export class LecturerPortalService {
     };
   }
 
-  /** REGISTERED enrollments in a course that match the assignment's semester/class scope. */
-  private async assignedEnrollments(courseId: string, semesterId: string | null, classFilter: string | null) {
+  /** The lecturer's REGISTERED students who fall inside the assignment's semester and classes. */
+  private async assignedEnrollments(
+    userId: string,
+    target: { courseId: string; semesterId: string | null; class: string | null; sectionIds: string[] },
+  ) {
+    const { courseId, semesterId, sectionIds } = target;
+    // Free-text classes only apply when no real class was chosen.
+    const classFilter = sectionIds.length ? null : target.class;
     const enrollments = await this.prisma.studentEnrollment.findMany({
-      where: { courseId, status: 'REGISTERED', ...CURRENT_ENROLLMENT },
+      where: {
+        ...(await this.taught(userId, courseId)),
+        status: 'REGISTERED',
+        ...(sectionIds.length && { studentProfile: { classMemberships: { some: { sectionId: { in: sectionIds } } } } }),
+      },
       include: {
         studentProfile: { include: { user: { select: { id: true, firstName: true, lastName: true } } } },
       },
@@ -328,35 +349,150 @@ export class LecturerPortalService {
     );
   }
 
-  async classRefs(userId: string) {
-    const courseIds = await this.myCourseIds(userId);
-    const rows = await this.prisma.studentEnrollment.findMany({
-      where: { courseId: { in: courseIds }, class: { not: null }, ...CURRENT_ENROLLMENT },
-      select: { class: true },
-      distinct: ['class'],
+  /**
+   * The classes to use for work set on a course. A lecturer limited to certain classes
+   * gets all of those unless they name one; otherwise a name that matches a class picks it,
+   * and any other text is kept as it was typed.
+   */
+  private async audience(userId: string, courseId: string, semesterId?: string | null, name?: string | null) {
+    const teaching = await this.teaching(userId);
+    const own = classesOf(teaching, courseId);
+    const names = (name ?? '').split(',').map((n) => n.trim().toLowerCase()).filter(Boolean);
+    if (!own && !names.length) return { class: name || null, sectionIds: [] as string[] };
+
+    const sections = await this.prisma.batchSection.findMany({
+      where: own
+        ? { id: { in: own }, ...(semesterId && { semesterId }) }
+        : { semester: semesterId ? { id: semesterId } : CURRENT_SEMESTER },
+      select: { id: true, name: true },
+      orderBy: { name: 'asc' },
     });
-    const classes = rows.map((r) => r.class).filter((c): c is string => Boolean(c)).sort();
-    return { data: classes };
+    const chosen = names.length ? sections.filter((s) => names.includes(s.name.toLowerCase())) : sections;
+    if (!chosen.length) {
+      if (own) throw new BadRequestException(`You do not teach ${name || 'a class'} for this course in that semester`);
+      return { class: name ?? null, sectionIds: [] as string[] };
+    }
+    return { class: [...new Set(chosen.map((s) => s.name))].join(', '), sectionIds: chosen.map((s) => s.id) };
+  }
+
+  /** Whether an assignment reaches any of the classes the lecturer teaches. */
+  private reaches(teaching: Teaching[], assignment: { courseId: string; sectionIds: string[] }) {
+    const own = classesOf(teaching, assignment.courseId);
+    return !own || !assignment.sectionIds.length || assignment.sectionIds.some((id) => own.includes(id));
+  }
+
+  /** This semester's assignments that concern the lecturer's classes. */
+  private async myAssignments(userId: string): Promise<Prisma.AssignmentWhereInput> {
+    const teaching = await this.teaching(userId);
+    const courseIds = [...new Set(teaching.map((t) => t.courseId))];
+    if (!courseIds.length) return NOTHING;
+    return {
+      AND: [
+        CURRENT_ASSIGNMENT,
+        {
+          OR: courseIds.map((courseId) => {
+            const own = classesOf(teaching, courseId);
+            return {
+              courseId,
+              ...(own && { OR: [{ sectionIds: { isEmpty: true } }, { sectionIds: { hasSome: own } }] }),
+            };
+          }),
+        },
+      ],
+    };
+  }
+
+  private async ungraded(userId: string): Promise<Prisma.AssignmentSubmissionWhereInput> {
+    const students = await this.prisma.studentEnrollment.findMany({
+      where: await this.taught(userId),
+      select: { studentProfileId: true, courseId: true },
+    });
+    const byCourse = new Map<string, string[]>();
+    for (const s of students) byCourse.set(s.courseId, [...(byCourse.get(s.courseId) ?? []), s.studentProfileId]);
+    const assignments = await this.myAssignments(userId);
+    if (!byCourse.size) return NOTHING;
+    return {
+      status: { in: ['SUBMITTED', 'LATE'] },
+      OR: [...byCourse].map(([courseId, ids]) => ({
+        studentProfileId: { in: ids },
+        assignment: { AND: [assignments, { courseId }] },
+      })),
+    };
+  }
+
+  /** An assignment the lecturer may work with. Changing one needs all of its classes to be theirs. */
+  private async myAssignment(userId: string, assignmentId: string, change = false) {
+    const assignment = await this.prisma.assignment.findUnique({ where: { id: assignmentId } });
+    if (!assignment) throw new NotFoundException('Assignment not found');
+    await this.myCourse(userId, assignment.courseId);
+    const teaching = await this.teaching(userId);
+    if (!this.reaches(teaching, assignment)) throw new NotFoundException('Assignment not found');
+    const own = classesOf(teaching, assignment.courseId);
+    if (change && own && (!assignment.sectionIds.length || assignment.sectionIds.some((id) => !own.includes(id)))) {
+      throw new ForbiddenException('This assignment also covers classes you do not teach');
+    }
+    return assignment;
+  }
+
+  /** Stops marks being recorded for a student of someone else's class. */
+  private async mySubmission(userId: string, assignment: { id: string; courseId: string }, submissionId: string) {
+    const submission = await this.prisma.assignmentSubmission.findUnique({ where: { id: submissionId } });
+    if (!submission || submission.assignmentId !== assignment.id) throw new NotFoundException('Submission not found');
+    const own = classesOf(await this.teaching(userId), assignment.courseId);
+    if (own) {
+      const member = await this.prisma.classMembership.count({
+        where: { studentProfileId: submission.studentProfileId, sectionId: { in: own } },
+      });
+      if (!member) throw new NotFoundException('Submission not found');
+    }
+    return submission;
+  }
+
+  async classRefs(userId: string) {
+    const rows = await this.prisma.studentEnrollment.findMany({
+      where: await this.taught(userId),
+      select: {
+        class: true,
+        semesterId: true,
+        studentProfile: {
+          select: { classMemberships: { select: { semesterId: true, section: { select: { name: true } } } } },
+        },
+      },
+    });
+    const names = rows.flatMap((r) => [
+      r.class,
+      r.studentProfile.classMemberships.find((m) => m.semesterId === r.semesterId)?.section.name,
+    ]);
+    return { data: [...new Set(names.filter((n): n is string => Boolean(n)))].sort() };
   }
 
   async assignments(userId: string, query: { courseId?: string; semesterId?: string; class?: string } = {}) {
-    const courseIds = await this.myCourseIds(userId);
+    const students = await this.prisma.studentEnrollment.findMany({
+      where: await this.taught(userId),
+      select: { studentProfileId: true, courseId: true },
+    });
+    const mine = new Set(students.map((s) => `${s.courseId}:${s.studentProfileId}`));
     const rows = await this.prisma.assignment.findMany({
       where: {
-        courseId: { in: courseIds },
-        ...CURRENT_ASSIGNMENT,
-        ...(query.courseId ? { courseId: query.courseId } : {}),
-        ...(query.semesterId ? { semesterId: query.semesterId } : {}),
-        ...(query.class ? { class: query.class } : {}),
+        AND: [
+          await this.myAssignments(userId),
+          {
+            courseId: query.courseId || undefined,
+            semesterId: query.semesterId || undefined,
+            // One assignment may name several classes.
+            ...(query.class && { class: { contains: query.class } }),
+          },
+        ],
       },
       include: {
         course: { select: { id: true, code: true, title: true } },
         semester: { select: { id: true, name: true, code: true } },
-        submissions: { select: { status: true, grade: true, submittedAt: true } },
+        submissions: { select: { status: true, grade: true, submittedAt: true, studentProfileId: true } },
         questions: { include: { options: true }, orderBy: { order: 'asc' } },
       },
       orderBy: { dueAt: 'desc' },
     });
+    for (const a of rows) a.submissions = a.submissions.filter((s) => mine.has(`${a.courseId}:${s.studentProfileId}`));
     return {
       assignments: rows.map((a) => ({
         id: a.id,
@@ -395,12 +531,13 @@ export class LecturerPortalService {
       throw new BadRequestException('Every MCQ question needs at least two options');
     }
 
+    const audience = await this.audience(userId, dto.courseId, dto.semesterId, dto.class);
     const assignment = await this.prisma.assignment.create({
       data: {
         title: dto.title,
         courseId: dto.courseId,
         semesterId: dto.semesterId,
-        class: dto.class,
+        ...audience,
         type,
         description: dto.description,
         dueAt: new Date(dto.dueAt),
@@ -431,7 +568,7 @@ export class LecturerPortalService {
     });
 
     // Assign the assignment to every enrolled student for this course/semester/class at once.
-    const assigned = await this.assignedEnrollments(assignment.courseId, assignment.semesterId, assignment.class);
+    const assigned = await this.assignedEnrollments(userId, assignment);
     if (assigned.length) {
       await this.prisma.assignmentSubmission.createMany({
         data: assigned.map((e) => ({ assignmentId: assignment.id, studentProfileId: e.studentProfileId, status: 'NOT_SUBMITTED' })),
@@ -443,9 +580,7 @@ export class LecturerPortalService {
   }
 
   async updateAssignment(userId: string, assignmentId: string, dto: UpdateAssignmentDto) {
-    const assignment = await this.prisma.assignment.findUnique({ where: { id: assignmentId } });
-    if (!assignment) throw new NotFoundException('Assignment not found');
-    await this.myCourse(userId, assignment.courseId);
+    const assignment = await this.myAssignment(userId, assignmentId, true);
     if (dto.courseId && dto.courseId !== assignment.courseId) {
       await this.myCourse(userId, dto.courseId);
     }
@@ -477,13 +612,23 @@ export class LecturerPortalService {
     if (dto.questions !== undefined && dto.questions.some((q) => type === 'MCQ' && (!q.options || q.options.length < 2))) {
       throw new BadRequestException('Every MCQ question needs at least two options');
     }
+    const courseChanged = dto.courseId !== undefined && dto.courseId !== assignment.courseId;
+    const audience =
+      courseChanged || (dto.class !== undefined && dto.class !== assignment.class)
+        ? await this.audience(
+            userId,
+            dto.courseId ?? assignment.courseId,
+            dto.semesterId ?? assignment.semesterId,
+            dto.class,
+          )
+        : {};
     const updated = await this.prisma.assignment.update({
       where: { id: assignmentId },
       data: {
         ...(dto.title !== undefined ? { title: dto.title } : {}),
         ...(dto.courseId !== undefined ? { courseId: dto.courseId } : {}),
         ...(dto.semesterId !== undefined ? { semesterId: dto.semesterId } : {}),
-        ...(dto.class !== undefined ? { class: dto.class } : {}),
+        ...audience,
         ...(dto.type !== undefined ? { type } : {}),
         ...(dto.description !== undefined ? { description: dto.description } : {}),
         ...(dto.dueAt !== undefined ? { dueAt: new Date(dto.dueAt) } : {}),
@@ -527,9 +672,7 @@ export class LecturerPortalService {
   }
 
   async deleteAssignment(userId: string, assignmentId: string) {
-    const assignment = await this.prisma.assignment.findUnique({ where: { id: assignmentId } });
-    if (!assignment) throw new NotFoundException('Assignment not found');
-    await this.myCourse(userId, assignment.courseId);
+    await this.myAssignment(userId, assignmentId, true);
     await this.prisma.assignment.delete({ where: { id: assignmentId } });
     await this.audit.record({ userId, action: 'assignments.delete', entityType: 'Assignment', entityId: assignmentId });
     return { success: true };
@@ -541,9 +684,9 @@ export class LecturerPortalService {
       include: { questions: { include: { options: true }, orderBy: { order: 'asc' } } },
     });
     if (!assignment) throw new NotFoundException('Assignment not found');
-    await this.myCourse(userId, assignment.courseId);
+    await this.myAssignment(userId, assignmentId);
 
-    const enrolled = await this.assignedEnrollments(assignment.courseId, assignment.semesterId, assignment.class);
+    const enrolled = await this.assignedEnrollments(userId, assignment);
     const subs = await this.prisma.assignmentSubmission.findMany({
       where: { assignmentId },
       include: {
@@ -604,14 +747,8 @@ export class LecturerPortalService {
   }
 
   async gradeSubmission(assignmentId: string, submissionId: string, dto: GradeSubmissionPortalDto, userId: string) {
-    const assignment = await this.prisma.assignment.findUnique({ where: { id: assignmentId } });
-    if (!assignment) throw new NotFoundException('Assignment not found');
-    await this.myCourse(userId, assignment.courseId);
-
-    const submission = await this.prisma.assignmentSubmission.findUnique({ where: { id: submissionId } });
-    if (!submission || submission.assignmentId !== assignmentId) {
-      throw new NotFoundException('Submission not found');
-    }
+    const assignment = await this.myAssignment(userId, assignmentId);
+    const submission = await this.mySubmission(userId, assignment, submissionId);
     if (dto.grade !== undefined && dto.grade > assignment.maxMarks) {
       throw new BadRequestException(`Grade cannot exceed max marks (${assignment.maxMarks})`);
     }
@@ -637,14 +774,8 @@ export class LecturerPortalService {
   }
 
   async reopenSubmission(assignmentId: string, submissionId: string, userId: string) {
-    const assignment = await this.prisma.assignment.findUnique({ where: { id: assignmentId } });
-    if (!assignment) throw new NotFoundException('Assignment not found');
-    await this.myCourse(userId, assignment.courseId);
-
-    const submission = await this.prisma.assignmentSubmission.findUnique({ where: { id: submissionId } });
-    if (!submission || submission.assignmentId !== assignmentId) {
-      throw new NotFoundException('Submission not found');
-    }
+    const assignment = await this.myAssignment(userId, assignmentId);
+    await this.mySubmission(userId, assignment, submissionId);
 
     await this.prisma.assignmentAnswer.deleteMany({ where: { submissionId } });
     const reopened = await this.prisma.assignmentSubmission.update({
@@ -679,11 +810,11 @@ export class LecturerPortalService {
     const courseIds = await this.myCourseIds(userId);
     const courses = await this.prisma.course.findMany({
       where: { id: { in: courseIds } },
-      include: { _count: { select: { enrollments: { where: CURRENT_ENROLLMENT } } } },
       orderBy: { code: 'asc' },
     });
+    const headcount = await this.headcount(userId);
     return {
-      courses: courses.map((c) => ({ id: c.id, code: c.code, title: c.title, students: c._count.enrollments })),
+      courses: courses.map((c) => ({ id: c.id, code: c.code, title: c.title, students: headcount.get(c.id) ?? 0 })),
     };
   }
 
@@ -763,7 +894,12 @@ export class LecturerPortalService {
     const exam = await ensureExam(this.prisma, course.id, semester.id, component, userId);
 
     const enrollments = await this.prisma.studentEnrollment.findMany({
-      where: { courseId: course.id, semesterId: semester.id, status: 'REGISTERED', studentProfile: { programId: query.programId } },
+      where: {
+        AND: [registrationsOf(await this.teaching(userId, { id: semester.id }), course.id)],
+        semesterId: semester.id,
+        status: 'REGISTERED',
+        studentProfile: { programId: query.programId },
+      },
       include: {
         studentProfile: { include: { user: { select: { id: true, firstName: true, lastName: true } } } },
       },
@@ -800,11 +936,32 @@ export class LecturerPortalService {
     if (!exam?.semesterId) throw new NotFoundException('Exam not found');
     await this.myCourse(userId, exam.courseId);
     const semesterId = exam.semesterId;
+    await this.requireOwnStudents(userId, exam.courseId, semesterId, scores.map((s) => s.studentProfileId));
     await this.prisma.$transaction((tx) => saveItemScores(tx, exam.courseId, semesterId, scores, userId), {
       timeout: 30_000,
     });
     await this.audit.record({ userId, action: 'exams.enter-item-points', entityType: 'Exam', entityId: examId, meta: { entered: scores.length } });
     return { ok: true, entered: scores.length };
+  }
+
+  /** Registrations of the exam's course that this lecturer may mark. */
+  private async markable(userId: string, courseId: string, semesterId: string | null) {
+    const teaching = await this.teaching(userId, semesterId ? { id: semesterId } : CURRENT_SEMESTER);
+    return {
+      AND: [registrationsOf(teaching, courseId)],
+      ...(semesterId && { semesterId }),
+    } satisfies Prisma.StudentEnrollmentWhereInput;
+  }
+
+  private async requireOwnStudents(userId: string, courseId: string, semesterId: string, ids: string[]) {
+    const unique = [...new Set(ids)];
+    const own = await this.prisma.studentEnrollment.findMany({
+      where: { ...(await this.markable(userId, courseId, semesterId)), studentProfileId: { in: unique } },
+      select: { studentProfileId: true },
+    });
+    if (new Set(own.map((r) => r.studentProfileId)).size !== unique.length) {
+      throw new BadRequestException('One or more students are not in your classes for this course');
+    }
   }
 
   async examRoster(examId: string, userId: string) {
@@ -816,7 +973,7 @@ export class LecturerPortalService {
     await this.myCourse(userId, exam.courseId);
 
     const enrollments = await this.prisma.studentEnrollment.findMany({
-      where: { courseId: exam.courseId, status: 'REGISTERED' },
+      where: { ...(await this.markable(userId, exam.courseId, exam.semesterId)), status: 'REGISTERED' },
       include: {
         studentProfile: { include: { user: { select: { id: true, firstName: true, lastName: true } } } },
       },
@@ -848,7 +1005,7 @@ export class LecturerPortalService {
     const rosterIds = new Set(
       (
         await this.prisma.studentEnrollment.findMany({
-          where: { courseId: exam.courseId, status: 'REGISTERED' },
+          where: { ...(await this.markable(userId, exam.courseId, exam.semesterId)), status: 'REGISTERED' },
           select: { studentProfileId: true },
         })
       ).map((r) => r.studentProfileId),
@@ -915,7 +1072,7 @@ export class LecturerPortalService {
     const course = await this.myCourse(userId, courseId);
 
     const enrollments = await this.prisma.studentEnrollment.findMany({
-      where: { courseId, status: 'REGISTERED', ...CURRENT_ENROLLMENT },
+      where: { ...(await this.taught(userId, courseId)), status: 'REGISTERED' },
       include: {
         studentProfile: {
           include: {
@@ -1040,9 +1197,8 @@ export class LecturerPortalService {
       }
       const rows = await this.prisma.studentEnrollment.findMany({
         where: {
-          courseId: dto.courseId ?? { in: courseIds },
+          ...(await this.taught(userId, dto.courseId)),
           status: 'REGISTERED',
-          ...CURRENT_ENROLLMENT,
           ...(dto.semesterId ? { semesterId: dto.semesterId } : {}),
         },
         select: { studentProfileId: true },
@@ -1079,9 +1235,8 @@ export class LecturerPortalService {
   }
 
   async dashboardRecipients(userId: string) {
-    const courseIds = await this.myCourseIds(userId);
     const enrollments = await this.prisma.studentEnrollment.findMany({
-      where: { courseId: { in: courseIds }, status: 'REGISTERED', ...CURRENT_ENROLLMENT },
+      where: { ...(await this.taught(userId)), status: 'REGISTERED' },
       include: {
         course: { select: { id: true, code: true } },
         studentProfile: { include: { user: { select: { firstName: true, lastName: true } } } },

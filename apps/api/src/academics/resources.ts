@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { FINISHED } from './class.util';
 
 export type FieldKind = 'string' | 'int' | 'bool' | 'date' | 'id' | { oneOf: readonly string[] };
 
@@ -181,22 +182,122 @@ async function validateCurriculum(data: Row, prisma: PrismaService, id?: string)
   }
 }
 
+/** Student numbers are built from the faculty code, so codes and names must tell faculties apart. */
+async function validateFaculty(data: Row, prisma: PrismaService, id?: string) {
+  const same = (a: unknown, b: unknown) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+  const others = await prisma.faculty.findMany({
+    where: id ? { id: { not: id } } : {},
+    select: { code: true, name: true },
+  });
+  const code = others.find((f) => same(f.code, data.code));
+  if (code) throw new BadRequestException(`The faculty code ${code.code} is already used by ${code.name}`);
+  const name = others.find((f) => same(f.name, data.name));
+  if (name) throw new BadRequestException(`A faculty named ${name.name} already exists`);
+}
+
 async function validateSection(data: Row, prisma: PrismaService, id?: string) {
   const batch = await prisma.batch.findUnique({ where: { id: data.batchId } });
   if (!batch) throw new BadRequestException('Batch not found');
-  if (batch.status === 'CLOSED') throw new BadRequestException('Sections of a closed batch cannot be changed');
-  if (!id) return;
+  if (batch.status === 'CLOSED') throw new BadRequestException('Classes of a closed batch cannot be changed');
 
-  const current = await prisma.batchSection.findUnique({
-    where: { id },
-    include: { _count: { select: { students: true } } },
-  });
-  const students = current?._count.students ?? 0;
+  const current = id
+    ? await prisma.batchSection.findUnique({
+        where: { id },
+        include: {
+          semester: true,
+          _count: { select: { members: true, courseAssignments: true, timetableSlots: true } },
+        },
+      })
+    : null;
   if (current && current.batchId !== data.batchId) {
-    throw new BadRequestException('A section cannot move to another batch');
+    throw new BadRequestException('A class cannot move to another batch');
   }
+  if (current?.semester && FINISHED.includes(current.semester.status)) {
+    throw new BadRequestException(`${current.semester.name} has finished, so its classes cannot change`);
+  }
+
+  if (!data.semesterId) throw new BadRequestException('Choose the academic semester of the class');
+  const semester = await prisma.semester.findUnique({ where: { id: data.semesterId } });
+  if (!semester) throw new BadRequestException('Semester not found');
+  if (FINISHED.includes(semester.status)) {
+    throw new BadRequestException(`${semester.name} has finished. Choose a current or coming semester`);
+  }
+  if (current?.semesterId && current.semesterId !== semester.id) {
+    const { members, courseAssignments, timetableSlots } = current._count;
+    if (members || courseAssignments || timetableSlots) {
+      throw new BadRequestException(
+        'The semester cannot change once the class has students, courses or timetable entries. Create a new class',
+      );
+    }
+  }
+
+  const sameSemester = { id: { not: id }, semesterId: semester.id };
+  const insensitive = (equals: string) => ({ equals, mode: 'insensitive' as const });
+  if (await prisma.batchSection.count({ where: { ...sameSemester, batchId: batch.id, name: insensitive(data.name) } })) {
+    throw new BadRequestException(`${batch.name} already has a class named ${data.name} in ${semester.name}`);
+  }
+  if (data.code && (await prisma.batchSection.count({ where: { ...sameSemester, code: insensitive(data.code) } }))) {
+    throw new BadRequestException(`The class code ${data.code} is already used in ${semester.name}`);
+  }
+  if (data.shiftId && data.shiftId !== current?.shiftId) {
+    const shift = await prisma.shift.findUnique({ where: { id: data.shiftId } });
+    if (!shift?.active) throw new BadRequestException('Shift not found or inactive');
+  }
+  if (data.coordinatorId && data.coordinatorId !== current?.coordinatorId) {
+    await requireLecturer(prisma, data.coordinatorId);
+  }
+  const students = current?._count.members ?? 0;
   if (data.capacity && data.capacity < students) {
-    throw new BadRequestException(`The section already has ${students} students`);
+    throw new BadRequestException(`The class already has ${students} students`);
+  }
+}
+
+async function requireLecturer(prisma: PrismaService, userId: string) {
+  const user = await prisma.user.findFirst({ where: { id: userId, roles: { some: { key: 'LECTURER' } } } });
+  if (!user) throw new BadRequestException('Choose a user with the lecturer role');
+}
+
+async function validateCourseAssignment(data: Row, prisma: PrismaService, id?: string) {
+  const [course, semester, section] = await Promise.all([
+    prisma.course.findUnique({ where: { id: data.courseId } }),
+    prisma.semester.findUnique({ where: { id: data.semesterId } }),
+    data.sectionId
+      ? prisma.batchSection.findUnique({ where: { id: data.sectionId }, include: { batch: true } })
+      : null,
+  ]);
+  if (!course) throw new BadRequestException('Course not found');
+  if (!semester) throw new BadRequestException('Semester not found');
+  await requireLecturer(prisma, data.lecturerId);
+
+  if (!data.sectionId) {
+    const duplicate = await prisma.courseAssignment.count({
+      where: {
+        id: { not: id },
+        sectionId: null,
+        courseId: course.id,
+        semesterId: semester.id,
+        lecturerId: data.lecturerId,
+      },
+    });
+    if (duplicate) throw new BadRequestException('This lecturer is already assigned to the course');
+    return;
+  }
+  if (!section) throw new BadRequestException('Class not found');
+  if (section.semesterId !== semester.id) {
+    throw new BadRequestException('That class belongs to another semester');
+  }
+  if (FINISHED.includes(semester.status)) throw new BadRequestException(`${semester.name} has finished`);
+  if (!section.active || section.batch.status === 'CLOSED') {
+    throw new BadRequestException(`${section.name} is not taking courses: it is inactive or its batch is closed`);
+  }
+  const taken = await prisma.courseAssignment.findFirst({
+    where: { id: { not: id }, sectionId: section.id, courseId: course.id, semesterId: semester.id },
+    include: { lecturer: true },
+  });
+  if (taken) {
+    throw new BadRequestException(
+      `${section.name} already takes ${course.code} with ${taken.lecturer.firstName} ${taken.lecturer.lastName}`,
+    );
   }
 }
 
@@ -214,6 +315,7 @@ export const RESOURCES: Record<string, ResourceDef> = {
     filters: ['active'],
     inUse: async (id, prisma) =>
       blockedBy(await prisma.department.count({ where: { facultyId: id } }), 'departments'),
+    validate: validateFaculty,
   },
   departments: {
     model: 'department',
@@ -372,20 +474,36 @@ export const RESOURCES: Record<string, ResourceDef> = {
       });
     },
     inUse: async (id, prisma) =>
-      blockedBy(await prisma.studentProfile.count({ where: { batchId: id } }), 'students'),
+      blockedBy(await prisma.studentProfile.count({ where: { batchId: id } }), 'students') ??
+      blockedBy(await prisma.batchSection.count({ where: { batchId: id } }), 'classes'),
   },
+  // Classes: one teaching group of a batch in one semester.
   'batch-sections': {
     model: 'batchSection',
-    label: 'Section',
-    fields: { batchId: reqRef, name: reqStr, capacity: { type: 'int', min: 1, max: 10000, nullable: true } },
-    include: { _count: { select: { students: true } } },
-    search: ['name'],
-    sort: ['name'],
-    filters: ['batchId'],
+    label: 'Class',
+    fields: {
+      batchId: reqRef,
+      semesterId: reqRef,
+      name: reqStr,
+      code: reqStr,
+      shiftId: ref,
+      coordinatorId: ref,
+      capacity: { type: 'int', required: true, min: 1, max: 10000 },
+      active: bool,
+    },
+    include: {
+      semester: { select: { id: true, name: true, status: true } },
+      _count: { select: { members: true } },
+    },
+    search: ['name', 'code'],
+    sort: ['name', 'code'],
+    filters: ['batchId', 'semesterId'],
     validate: validateSection,
     inUse: async (id, prisma) =>
-      blockedBy(await prisma.studentProfile.count({ where: { sectionId: id } }), 'students') ??
-      blockedBy(await prisma.timetableSlot.count({ where: { sectionId: id } }), 'timetable classes'),
+      blockedBy(await prisma.classMembership.count({ where: { sectionId: id } }), 'students') ??
+      blockedBy(await prisma.courseAssignment.count({ where: { sectionId: id } }), 'courses') ??
+      blockedBy(await prisma.timetableSlot.count({ where: { sectionId: id } }), 'timetable entries') ??
+      blockedBy(await prisma.assignment.count({ where: { sectionIds: { has: id } } }), 'assignments'),
   },
   categories: {
     model: 'courseCategory',
@@ -452,15 +570,23 @@ export const RESOURCES: Record<string, ResourceDef> = {
   'course-assignments': {
     model: 'courseAssignment',
     label: 'Course assignment',
-    fields: { courseId: reqRef, lecturerId: reqRef, semesterId: reqRef },
+    fields: { courseId: reqRef, lecturerId: reqRef, semesterId: reqRef, sectionId: ref },
     include: {
       course: { select: { id: true, code: true, title: true } },
       semester: { select: { id: true, name: true, code: true } },
       lecturer: { select: { id: true, firstName: true, lastName: true, email: true } },
+      section: { select: { id: true, name: true, code: true, batch: { select: { code: true } } } },
     },
     search: ['course.title', 'course.code'],
     sort: ['createdAt'],
     sortDesc: true,
-    filters: ['courseId', 'lecturerId', 'semesterId'],
+    filters: ['courseId', 'lecturerId', 'semesterId', 'sectionId'],
+    validate: validateCourseAssignment,
+    inUse: async (id, prisma) => {
+      const row = await prisma.courseAssignment.findUnique({ where: { id }, include: { semester: true } });
+      return row?.sectionId && FINISHED.includes(row.semester.status)
+        ? 'it is the record of a finished semester'
+        : null;
+    },
   },
 };

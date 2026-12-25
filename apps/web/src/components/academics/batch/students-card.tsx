@@ -14,7 +14,7 @@ import { ConfirmDialog, type Confirmation } from '@/components/data/confirm-dial
 import { EmptyState, ErrorState, LoadingState } from '@/components/data/states';
 import { AddStudentsDialog } from './add-students-dialog';
 import { ImportDialog } from './import-dialog';
-import { selectCls, type Member, type Page, type Section } from './types';
+import { classLabel, openClasses, selectCls, type Member, type Page, type Section } from './types';
 
 export function StudentsCard({ batchId, sections, closed }: { batchId: string; sections: Section[]; closed: boolean }) {
   const qc = useQueryClient();
@@ -95,7 +95,7 @@ export function StudentsCard({ batchId, sections, closed }: { batchId: string; s
           className="w-full sm:w-64"
         />
         <select
-          aria-label="Section"
+          aria-label="Class"
           className={selectCls}
           value={sectionId}
           onChange={(e) => {
@@ -103,23 +103,22 @@ export function StudentsCard({ batchId, sections, closed }: { batchId: string; s
             setPage(1);
           }}
         >
-          <option value="">Section: all</option>
-          <option value="none">Without a section</option>
+          <option value="">Class: all</option>
+          <option value="none">Without a class this semester</option>
           {sections.map((s) => (
             <option key={s.id} value={s.id}>
-              {s.name}
+              {classLabel(s)}
             </option>
           ))}
         </select>
         {selected.length > 0 && !closed && (
           <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
             <span className="text-sm text-muted-foreground">{selected.length} selected</span>
-            <select aria-label="Move to section" className={selectCls} value={target} onChange={(e) => setTarget(e.target.value)}>
-              <option value="">Move to section…</option>
-              <option value="none">No section</option>
-              {sections.map((s) => (
+            <select aria-label="Move to class" className={selectCls} value={target} onChange={(e) => setTarget(e.target.value)}>
+              <option value="">Move to class…</option>
+              {openClasses(sections).map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.name}
+                  {classLabel(s)}
                 </option>
               ))}
             </select>
@@ -129,8 +128,8 @@ export function StudentsCard({ batchId, sections, closed }: { batchId: string; s
               onClick={() =>
                 act.mutate({
                   path: 'students/section',
-                  body: { studentProfileIds: selected, sectionId: target === 'none' ? null : target },
-                  done: 'Section updated',
+                  body: { studentProfileIds: selected, sectionId: target },
+                  done: 'Class updated',
                 })
               }
             >
@@ -182,7 +181,7 @@ export function StudentsCard({ batchId, sections, closed }: { batchId: string; s
               )}
               <TableHead>Number</TableHead>
               <TableHead>Name</TableHead>
-              <TableHead>Section</TableHead>
+              <TableHead>Current class</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>GPA</TableHead>
             </TableRow>

@@ -78,7 +78,7 @@ function AdmissionsInner() {
   const approve = useMutation({
     mutationFn: ({ id, batchId }: { id: string; batchId?: string }) => approveApplication(id, batchId),
     onSuccess: (r) => {
-      setFeedback(`Approved — ${r.student.studentId} created. Temp credentials: ${r.credentials.email} / ${r.credentials.tempPassword}${r.batch ? (r.batch.placed ? ' Placed in the batch.' : ` Not placed in the batch: ${r.batch.message}`) : ' No batch yet: assign one in Batch Management.'}`);
+      setFeedback(`Approved — ${r.student.studentId} created. Sign-in: ${r.credentials.email} / ${r.credentials.tempPassword} (must be changed at first sign-in).${r.batch ? (r.batch.placed ? ' Placed in the batch.' : ` Not placed in the batch: ${r.batch.message}`) : ' No batch yet: assign one in Batch Management.'}`);
       invalidate();
     },
     onError: (e) => setFeedback((e as Error).message),

@@ -1,4 +1,5 @@
 import { Injectable, BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { DEFAULT_STUDENT_PASSWORD } from '../common/constants/student-password';
 import * as bcrypt from 'bcryptjs';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -153,7 +154,9 @@ export class UsersService {
     await this.ensureExists(id);
     await this.protectSuperAdmin(id, actorId);
     const hash = await bcrypt.hash(dto.newPassword, PASSWORD_ROUNDS);
-    await this.prisma.user.update({ where: { id }, data: { passwordHash: hash } });
+    // Handing someone the starting password again means they must replace it again.
+    const mustChangePassword = dto.newPassword === DEFAULT_STUDENT_PASSWORD ? true : undefined;
+    await this.prisma.user.update({ where: { id }, data: { passwordHash: hash, mustChangePassword } });
     await this.audit.record({
       userId: actorId,
       action: 'user.password.adminReset',

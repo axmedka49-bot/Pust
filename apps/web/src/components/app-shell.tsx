@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useAuth } from '@/lib/auth-context';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { SidebarContent } from '@/components/app-sidebar';
 import { AppTopbar } from '@/components/app-topbar';
@@ -12,12 +14,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [drawer, setDrawer] = useState(false);
 
+  // Someone still on a starting password is sent to choose their own before anything else.
+  const router = useRouter();
+  const mustChange = Boolean(useAuth().user?.mustChangePassword);
+  useEffect(() => {
+    if (mustChange) router.replace('/change-password');
+  }, [mustChange, router]);
+
   useEffect(() => setCollapsed(localStorage.getItem(STORAGE_KEY) === '1'), []);
   const toggle = () =>
     setCollapsed((current) => {
       localStorage.setItem(STORAGE_KEY, current ? '0' : '1');
       return !current;
     });
+
+  if (mustChange) return null;
 
   return (
     <div className="min-h-screen bg-muted/40">

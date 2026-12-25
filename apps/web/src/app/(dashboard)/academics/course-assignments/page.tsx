@@ -3,8 +3,9 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { RefreshCw, Trash2, UserCheck } from 'lucide-react';
+import { toast } from 'sonner';
 import { api } from '@/lib/api';
-import { assetList, listEntity, createEntity, deleteEntity, type ListResult } from '@/lib/academics';
+import { assetList, listAll, listEntity, createEntity, deleteEntity, type ListResult } from '@/lib/academics';
 import { PageHeading } from '@/components/page-heading';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -24,6 +25,7 @@ interface CourseAssignmentRow {
   course: { id: string; code: string; title: string };
   lecturer: { id: string; firstName: string; lastName: string; email: string };
   semester: { id: string; name: string; code: string };
+  section: { id: string; name: string; batch: { code: string } } | null;
   createdAt: string;
 }
 
@@ -34,6 +36,7 @@ export default function CourseAssignmentsPage() {
   const [courseId, setCourseId] = useState('');
   const [lecturerId, setLecturerId] = useState('');
   const [semesterId, setSemesterId] = useState('');
+  const [sectionId, setSectionId] = useState('');
 
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['academics', 'course-assignments'],
@@ -47,21 +50,32 @@ export default function CourseAssignmentsPage() {
   const courses = useQuery({ queryKey: ['academics-refs-courses'], queryFn: () => assetList('courses') });
   const semesters = useQuery({ queryKey: ['academics-refs-semesters'], queryFn: () => assetList('semesters') });
 
+  const classes = useQuery({
+    queryKey: ['academics-refs', 'batch-sections', 'rows'],
+    queryFn: () =>
+      listAll<{ id: string; name: string; semesterId: string | null; active: boolean; batchId: string }>('batch-sections'),
+  });
+  const batches = useQuery({ queryKey: ['academics-refs', 'batches', 'rows'], queryFn: () => listAll('batches') });
+  const semesterClasses = (classes.data ?? []).filter((c) => c.active && c.semesterId === semesterId);
+
   const invalidate = () => qc.invalidateQueries({ queryKey: ['academics', 'course-assignments'] });
 
   const save = useMutation({
-    mutationFn: () => createEntity('course-assignments', { courseId, lecturerId, semesterId }),
+    mutationFn: () =>
+      createEntity('course-assignments', { courseId, lecturerId, semesterId, sectionId: sectionId || undefined }),
     onSuccess: () => {
       invalidate();
       setCourseId('');
       setLecturerId('');
       setSemesterId('');
+      setSectionId('');
     },
   });
 
   const remove = useMutation({
     mutationFn: (id: string) => deleteEntity('course-assignments', id),
     onSuccess: invalidate,
+    onError: (error: Error) => toast.error(error.message),
   });
 
   const canCreate = Boolean(courseId && lecturerId && semesterId);
@@ -71,7 +85,7 @@ export default function CourseAssignmentsPage() {
     <div className="space-y-6">
       <PageHeading
         title="Course Assignments"
-        description="Assign courses to lecturers for a semester. Lecturers then see only students enrolled on their assigned courses."
+        description="Assign courses to lecturers for a semester, for one class or the whole course. Lecturers see only the students they are assigned to teach."
         backHref="/academics"
         backLabel="Academic Admin"
         actions={
@@ -86,10 +100,10 @@ export default function CourseAssignmentsPage() {
           <CardTitle className="flex items-center gap-2">
             <UserCheck className="h-5 w-5" /> Assign course to lecturer
           </CardTitle>
-          <CardDescription>Pick a lecturer, a course and a semester, then create the assignment.</CardDescription>
+          <CardDescription>Pick a lecturer, a course and a semester. Choose a class to limit the lecturer to it.</CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
             <div className="space-y-1.5">
               <Label htmlFor="lecturer">Lecturer</Label>
               <select id="lecturer" value={lecturerId} onChange={(e) => setLecturerId(e.target.value)} className={selectCls}>
@@ -114,11 +128,25 @@ export default function CourseAssignmentsPage() {
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="semester">Semester</Label>
-              <select id="semester" value={semesterId} onChange={(e) => setSemesterId(e.target.value)} className={selectCls}>
+              <select id="semester" value={semesterId} onChange={(e) => {
+                setSemesterId(e.target.value);
+                setSectionId('');
+              }} className={selectCls}>
                 <option value="">Select semester…</option>
                 {(semesters.data ?? []).map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="class">Class</Label>
+              <select id="class" value={sectionId} disabled={!semesterId} onChange={(e) => setSectionId(e.target.value)} className={selectCls}>
+                <option value="">Whole course (all classes)</option>
+                {semesterClasses.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {batches.data?.find((b) => b.id === c.batchId)?.code} {c.name}
                   </option>
                 ))}
               </select>
@@ -156,6 +184,7 @@ export default function CourseAssignmentsPage() {
                   <TableHead>Course</TableHead>
                   <TableHead>Lecturer</TableHead>
                   <TableHead>Semester</TableHead>
+                  <TableHead>Class</TableHead>
                   <TableHead className="w-24">Actions</TableHead>
                 </TableRow>
               </TableHeader>
@@ -173,6 +202,9 @@ export default function CourseAssignmentsPage() {
                     <TableCell>
                       <div className="font-medium text-sm">{r.semester.name}</div>
                       <div className="text-xs text-muted-foreground font-mono">{r.semester.code}</div>
+                    </TableCell>
+                    <TableCell className="text-sm">
+                      {r.section ? `${r.section.batch.code} ${r.section.name}` : 'Whole course'}
                     </TableCell>
                     <TableCell>
                       <Button variant="ghost" size="sm" onClick={() => remove.mutate(r.id)} disabled={remove.isPending}>

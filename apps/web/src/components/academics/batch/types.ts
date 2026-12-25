@@ -1,12 +1,21 @@
 export const selectCls = 'h-9 rounded-md border border-input bg-background px-3 text-sm';
 
+/** A class of the batch in one semester. */
 export interface Section {
   id: string;
   batchId: string;
   name: string;
   capacity: number | null;
-  _count: { students: number };
+  active: boolean;
+  semester: { id: string; name: string; status: string } | null;
+  _count: { members: number };
 }
+
+export const classLabel = (s: Section) => `${s.name} · ${s.semester?.name ?? 'No semester'}`;
+
+/** Classes students can still be put in. */
+export const openClasses = (sections: Section[]) =>
+  sections.filter((s) => s.active && s.semester && !['COMPLETED', 'CLOSED'].includes(s.semester.status));
 
 export interface Member {
   id: string;

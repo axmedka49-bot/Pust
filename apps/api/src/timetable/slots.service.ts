@@ -141,7 +141,7 @@ export class SlotsService {
     }
     if (input.startTime >= input.endTime) throw new BadRequestException('The class must end after it starts');
     if (!input.courseId && !input.title?.trim()) throw new BadRequestException('Choose a course or give a title');
-    if (input.sectionId && !input.courseId) throw new BadRequestException('A section needs a course');
+    if (input.sectionId && !input.courseId) throw new BadRequestException('A class needs a course');
 
     const [semester, course, section, room, lecturer] = await Promise.all([
       input.semesterId ? tx.semester.findUnique({ where: { id: input.semesterId } }) : null,
@@ -157,7 +157,10 @@ export class SlotsService {
       throw new BadRequestException(`${semester.name} is ${semester.status.toLowerCase()}`);
     }
     if (input.courseId && !course) throw new BadRequestException('Course not found');
-    if (input.sectionId && !section) throw new BadRequestException('Section not found');
+    if (input.sectionId && !section) throw new BadRequestException('Class not found');
+    if (section?.semesterId && input.semesterId && section.semesterId !== input.semesterId) {
+      throw new BadRequestException(`${section.name} belongs to another semester`);
+    }
     if (input.roomId && !room?.active) throw new BadRequestException('Room not found or inactive');
     if (input.lecturerId && !lecturer) throw new BadRequestException('Choose a user with the lecturer role');
     if (input.date && semester && (input.date < semester.startDate || input.date > semester.endDate)) {

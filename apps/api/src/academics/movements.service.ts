@@ -7,6 +7,7 @@ import { AssignBatchDto, ChangeShiftDto, MoveSemesterDto } from './movements.dto
 
 const PAGE_SIZE = 20;
 import { closeGraded, dropRegistrations } from './course-registration.util';
+import { openClass, seat, unseat } from './class.util';
 
 @Injectable()
 export class MovementsService {
@@ -109,14 +110,16 @@ export class MovementsService {
       if (inactive.length) throw new BadRequestException(`Not active students: ${this.numbers(inactive)}`);
 
       const joining = students.filter((s) => s.batchId !== batch.id);
-      const placing = section ? students.filter((s) => s.sectionId !== section.id) : [];
-      await this.checkRoom(tx, 'batch', batch.id, batch.capacity, joining.length);
-      if (section) await this.checkRoom(tx, 'section', section.id, section.capacity, placing.length);
+      await this.checkRoom(tx, batch.id, batch.capacity, joining.length);
 
-      const changed = [...new Set([...joining, ...placing])];
       await tx.studentProfile.updateMany({
         where: { id: { in: joining.map((s) => s.id) } },
-        data: { batchId: batch.id, programId: batch.programId, sectionId: null },
+        data: { batchId: batch.id, programId: batch.programId },
+      });
+      // Classes of the batch they are leaving no longer apply.
+      await unseat(tx, joining.map((s) => s.id), actorId, {
+        where: { section: { batchId: { not: batch.id } } },
+        reason: dto.reason,
       });
       // A student who already follows a curriculum keeps it, whatever batch they join.
       if (batch.curriculumId) {
@@ -125,52 +128,31 @@ export class MovementsService {
           data: { curriculumId: batch.curriculumId },
         });
       }
-      if (section) {
-        await tx.studentProfile.updateMany({
-          where: { id: { in: placing.map((s) => s.id) } },
-          data: { sectionId: section.id },
-        });
-      }
       await tx.studentMovement.createMany({
-        data: changed.map((s) => ({
+        data: joining.map((s) => ({
           studentProfileId: s.id,
-          type: s.batchId === batch.id ? MovementType.SECTION : MovementType.BATCH,
-          fromLabel: s.batchId === batch.id ? s.section?.name : s.batch?.name,
-          toLabel: s.batchId === batch.id ? section!.name : batch.name,
+          type: MovementType.BATCH,
+          fromLabel: s.batch?.name,
+          toLabel: batch.name,
           reason: dto.reason,
           createdBy: actorId,
         })),
       });
-      return { batch, moved: changed.length };
+      const seated = section ? await seat(tx, section, students, actorId, { move: true, reason: dto.reason }) : 0;
+      return { batch, moved: Math.max(joining.length, seated) };
     });
     return this.done('batch', batch.id, moved, students.length, actorId);
   }
 
-  /** Moves members of a batch between its sections; a null section unassigns them. */
-  async setSection(batchId: string, ids: string[], sectionId: string | null, actorId: string) {
+  /** Puts members of a batch in one of its classes, moving them from any other that semester. */
+  async setSection(batchId: string, ids: string[], sectionId: string, actorId: string) {
     const students = await this.members(batchId, ids);
     const moved = await this.prisma.$transaction(async (tx) => {
       await this.lockBatch(tx, batchId);
-      const section = sectionId ? await this.section(tx, batchId, sectionId) : null;
-      const moving = students.filter((s) => s.sectionId !== sectionId);
-      if (section) await this.checkRoom(tx, 'section', section.id, section.capacity, moving.length);
-
-      await tx.studentProfile.updateMany({
-        where: { id: { in: moving.map((s) => s.id) } },
-        data: { sectionId },
-      });
-      await tx.studentMovement.createMany({
-        data: moving.map((s) => ({
-          studentProfileId: s.id,
-          type: MovementType.SECTION,
-          fromLabel: s.section?.name,
-          toLabel: section?.name ?? 'No section',
-          createdBy: actorId,
-        })),
-      });
-      return moving.length;
+      const section = await this.section(tx, batchId, sectionId);
+      return seat(tx, section, students, actorId, { move: true });
     });
-    return this.done('section', sectionId ?? batchId, moved, students.length, actorId);
+    return this.done('section', sectionId, moved, students.length, actorId);
   }
 
   async removeFromBatch(batchId: string, ids: string[], reason: string | undefined, actorId: string) {
@@ -179,8 +161,9 @@ export class MovementsService {
       await this.lockBatch(tx, batchId);
       await tx.studentProfile.updateMany({
         where: { id: { in: students.map((s) => s.id) } },
-        data: { batchId: null, sectionId: null },
+        data: { batchId: null },
       });
+      await unseat(tx, students.map((s) => s.id), actorId, { reason });
       await tx.studentMovement.createMany({
         data: students.map((s) => ({
           studentProfileId: s.id,
@@ -204,27 +187,22 @@ export class MovementsService {
   }
 
   private async section(tx: Prisma.TransactionClient, batchId: string, id: string) {
-    const section = await tx.batchSection.findUnique({ where: { id } });
-    if (!section || section.batchId !== batchId) {
-      throw new BadRequestException('That section does not belong to the batch');
-    }
+    const section = await openClass(tx, id);
+    if (section.batchId !== batchId) throw new BadRequestException('That class does not belong to the batch');
     return section;
   }
 
   private async checkRoom(
     tx: Prisma.TransactionClient,
-    kind: 'batch' | 'section',
     id: string,
     capacity: number | null,
     adding: number,
   ) {
     if (!capacity || !adding) return;
-    const taken = await tx.studentProfile.count({
-      where: kind === 'batch' ? { batchId: id } : { sectionId: id },
-    });
+    const taken = await tx.studentProfile.count({ where: { batchId: id } });
     if (taken + adding > capacity) {
       throw new BadRequestException(
-        `The ${kind} has ${Math.max(capacity - taken, 0)} free places; ${adding} students were selected`,
+        `The batch has ${Math.max(capacity - taken, 0)} free places; ${adding} students were selected`,
       );
     }
   }
@@ -279,6 +257,7 @@ export class MovementsService {
       this.record(MovementType.SEMESTER, moving.map((id) => [id, from.name]), to.name, dto.reason, actorId),
     ]);
     await this.prisma.$transaction(async (tx) => {
+      await unseat(tx, moving, actorId, { where: { semesterId: fromSemesterId }, reason: dto.reason });
       for (const studentProfileId of moving) await closeGraded(tx, studentProfileId);
       await dropRegistrations(tx, {
         studentProfileId: { in: moving },
@@ -298,7 +277,7 @@ export class MovementsService {
     const unique = [...new Set(ids)];
     const students = await this.prisma.studentProfile.findMany({
       where: { id: { in: unique } },
-      include: { shift: true, batch: true, section: true },
+      include: { shift: true, batch: true },
     });
     if (students.length !== unique.length) throw new NotFoundException('One or more students were not found');
     return students;

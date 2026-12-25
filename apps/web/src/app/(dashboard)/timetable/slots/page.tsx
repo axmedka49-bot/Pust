@@ -118,7 +118,9 @@ function SlotDialog({
                 .filter((s) => (s.status !== 'COMPLETED' && s.status !== 'CLOSED') || s.id === editing.form.semesterId)
                 .map((s) => ({ id: s.id, label: s.name })))}
             {choose('courseId', 'Course', 'No course (event)', options.courses.map((c) => ({ id: c.id, label: `${c.code} ${c.title}` })))}
-            {choose('sectionId', 'Section', 'Whole course', options.sections.map((s) => ({ id: s.id, label: `${s.batch.code} ${s.name}` })))}
+            {choose('sectionId', 'Class', 'Whole course', options.sections
+              .filter((s) => !form.semesterId || !s.semesterId || s.semesterId === form.semesterId)
+              .map((s) => ({ id: s.id, label: `${s.batch.code} ${s.name}${form.semesterId ? '' : ` · ${s.semester?.name ?? ''}`}` })))}
             {choose('lecturerId', 'Lecturer', 'Not set', options.lecturers.map((l) => ({ id: l.id, label: `${l.firstName} ${l.lastName}` })))}
             {choose('roomId', 'Room', 'Not set', options.rooms.map((r) => ({ id: r.id, label: `${r.code} (${r.capacity} seats)` })))}
             <Field label="Day">
@@ -222,7 +224,7 @@ export default function TimetableSlotsPage() {
               <TableRow className="bg-muted/50">
                 <TableHead>When</TableHead>
                 <TableHead>Course</TableHead>
-                <TableHead>Section</TableHead>
+                <TableHead>Class</TableHead>
                 <TableHead>Room</TableHead>
                 <TableHead>Lecturer</TableHead>
                 <TableHead>Semester</TableHead>

@@ -1,7 +1,6 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   BookOpen,
@@ -20,7 +19,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
-import { listStudents, StudentListRow } from '@/lib/students-api';
+import { getMyProfile } from '@/lib/student-portal-api';
 import { CurrentSemesterBadge } from '@/components/current-semester-badge';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -64,16 +63,11 @@ function statusVariant(status: string): 'default' | 'secondary' | 'destructive' 
 export default function StudentHomePage() {
   const { user } = useAuth();
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['students'],
-    queryFn: () => listStudents({ limit: 100 }),
+  const { data: me, isLoading } = useQuery({
+    queryKey: ['student-profile'],
+    queryFn: getMyProfile,
     enabled: Boolean(user),
   });
-
-  const me = useMemo<StudentListRow | undefined>(
-    () => data?.data.find((s) => s.user.id === user?.id),
-    [data, user],
-  );
 
   if (isLoading) {
     return (

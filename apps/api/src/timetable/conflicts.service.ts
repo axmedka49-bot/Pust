@@ -31,14 +31,19 @@ export class ConflictsService {
           studentProfileId: true,
           courseId: true,
           semesterId: true,
-          studentProfile: { select: { sectionId: true } },
+          studentProfile: { select: { classMemberships: { select: { semesterId: true, sectionId: true } } } },
         },
       }),
       db.lecturerAvailability.findMany({ where: { active: true } }),
       this.policy(db),
     ]);
     return {
-      registrations: rows.map(({ studentProfile, ...r }) => ({ ...r, sectionId: studentProfile.sectionId })),
+      registrations: rows.map(({ studentProfile, ...r }) => ({
+        ...r,
+        sectionIds: studentProfile.classMemberships
+          .filter((m) => !r.semesterId || m.semesterId === r.semesterId)
+          .map((m) => m.sectionId),
+      })),
       windows,
       enforceRoomCapacity: policy.enforceRoomCapacity,
       enforceLecturerAvailability: policy.enforceLecturerAvailability,
