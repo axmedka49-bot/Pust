@@ -307,7 +307,7 @@ const ENTITIES: Record<string, EntityMeta> = {
   batches: {
     title: 'Batches',
     singular: 'Batch',
-    description: 'Admission groups within a program, divided into sections.',
+    description: 'Admission groups within a program, divided into classes each semester.',
     hasDetail: true,
     fields: [
       code,
@@ -326,7 +326,7 @@ const ENTITIES: Record<string, EntityMeta> = {
       { label: 'Program', value: (r) => r.program?.name },
       { label: 'Admission year', value: (r) => r.admissionYear?.name },
       { label: 'Students', value: (r) => (r.capacity ? `${r._count?.students} / ${r.capacity}` : r._count?.students) },
-      { label: 'Sections', value: (r) => r._count?.sections },
+      { label: 'Classes', value: (r) => r._count?.sections },
       { label: 'Status', value: (r) => humanize(r.status), badge: true },
     ],
     filters: [

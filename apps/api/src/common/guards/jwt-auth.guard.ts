@@ -14,6 +14,7 @@ import { RequestUser } from '../types/request-user.interface';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { ROLES_KEY } from '../decorators/roles.decorator';
 import { PERMISSIONS_KEY } from '../decorators/permissions.decorator';
+import { ALLOW_PASSWORD_CHANGE_KEY } from '../decorators/allow-password-change.decorator';
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
@@ -46,6 +47,14 @@ export class JwtAuthGuard implements CanActivate {
       email: payload.email,
       roles: payload.roles,
     };
+
+    const allowedBeforeChange = this.reflector.getAllAndOverride<boolean>(ALLOW_PASSWORD_CHANGE_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (!allowedBeforeChange && (await this.accessControl.mustChangePassword(payload.sub))) {
+      throw new ForbiddenException('Change your password before continuing');
+    }
 
     // RBAC role check
     const requiredRoles = this.reflector.getAllAndOverride<RoleKey[]>(ROLES_KEY, [

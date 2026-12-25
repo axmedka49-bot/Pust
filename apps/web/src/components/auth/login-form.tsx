@@ -52,7 +52,7 @@ export function LoginPage() {
     try {
       const user = await login(values.email, values.password);
       toast.success('Signed in successfully');
-      router.push(homeForRole(user.roles));
+      router.push(user.mustChangePassword ? '/change-password' : homeForRole(user.roles));
     } catch (err) {
       const message = err instanceof ApiError ? err.message : 'Login failed';
       toast.error(message);

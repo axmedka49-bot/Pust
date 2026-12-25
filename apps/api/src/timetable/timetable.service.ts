@@ -47,8 +47,14 @@ export class TimetableViewService {
       }),
       this.lecturers().then((r) => r.data),
       this.prisma.batchSection.findMany({
-        select: { id: true, name: true, batch: { select: { code: true } } },
-        orderBy: [{ batch: { code: 'asc' } }, { name: 'asc' }],
+        select: {
+          id: true,
+          name: true,
+          semesterId: true,
+          semester: { select: { name: true } },
+          batch: { select: { code: true } },
+        },
+        orderBy: [{ semester: { startDate: 'desc' } }, { batch: { code: 'asc' } }, { name: 'asc' }],
       }),
       this.prisma.program.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } }),
     ]);
@@ -104,7 +110,7 @@ export class TimetableViewService {
       return rows.map((r) => r.courseId);
     };
     if (f.sectionId) {
-      const courses = await attended({ sectionId: f.sectionId });
+      const courses = await attended({ classMemberships: { some: { sectionId: f.sectionId } } });
       and.push({ OR: [{ sectionId: f.sectionId }, { sectionId: null, courseId: { in: courses } }] });
     }
     if (f.programId) {
@@ -191,10 +197,11 @@ export class TimetableViewService {
       where: { studentProfileId: profile.id, status: 'REGISTERED' },
       select: { courseId: true, semesterId: true },
     });
-    const slots = await this.prisma.timetableSlot.findMany({
+    // With no courses there is nothing to show. An empty OR nested in AND would match every class.
+    const slots = !registered.length ? [] : await this.prisma.timetableSlot.findMany({
       where: {
         AND: [
-          { OR: [{ sectionId: null }, ...(profile.sectionId ? [{ sectionId: profile.sectionId }] : [])] },
+          { OR: [{ sectionId: null }, { section: { members: { some: { studentProfileId: profile.id } } } }] },
           {
             OR: registered.map((r) => ({
               courseId: r.courseId,
@@ -294,8 +301,9 @@ export class TimetableViewService {
           let have = existing.filter(
             (s) => s.courseId === course.id && s.semesterId === semester.id && !s.date && !s.sectionId,
           ).length;
+          // A class lecturer teaches only that class, so is not given the whole-course session.
           const assigned = await tx.courseAssignment.findFirst({
-            where: { courseId: course.id, semesterId: semester.id },
+            where: { courseId: course.id, semesterId: semester.id, sectionId: null },
           });
           const students = context.registrations.filter(
             (r) => r.courseId === course.id && (!r.semesterId || r.semesterId === semester.id),

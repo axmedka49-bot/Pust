@@ -115,25 +115,28 @@ model User {
   avatarUrl        String?
   status           UserStatus @default(PENDING)
   emailVerified    Boolean    @default(false)
+  /// Set for accounts given a shared starting password; cleared once they choose their own.
+  mustChangePassword Boolean  @default(false)
   twoFactorSecret  String?
   twoFactorEnabled Boolean    @default(false)
   lastLoginAt      DateTime?
-  paymentsRecorded Payment[] @relation("PaymentRecorder")
+  paymentsRecorded Payment[]  @relation("PaymentRecorder")
   campusId         String?
   campus           Campus?    @relation(fields: [campusId], references: [id], onDelete: SetNull)
   createdAt        DateTime   @default(now())
   updatedAt        DateTime   @updatedAt
 
-  roles             Role[]
-  auditLogs         AuditLog[]
-  studentProfile    StudentProfile?
-  employee          Employee?
-  availabilities    LecturerAvailability[]
-  timetableSlots    TimetableSlot[]
-  sentMessages      Message[]              @relation("sentMessages")
-  courseAssignments CourseAssignment[]
-  deanOf            Faculty[]              @relation("facultyDean")
-  headOf            Department[]           @relation("departmentHead")
+  roles              Role[]
+  auditLogs          AuditLog[]
+  studentProfile     StudentProfile?
+  employee           Employee?
+  availabilities     LecturerAvailability[]
+  coordinatedClasses BatchSection[]         @relation("classCoordinator")
+  timetableSlots     TimetableSlot[]
+  sentMessages       Message[]              @relation("sentMessages")
+  courseAssignments  CourseAssignment[]
+  deanOf             Faculty[]              @relation("facultyDean")
+  headOf             Department[]           @relation("departmentHead")
 
   @@index([email])
   @@index([campusId])
@@ -184,8 +187,7 @@ model StudentProfile {
   curriculum       ProgramCurriculum?    @relation(fields: [curriculumId], references: [id], onDelete: Restrict)
   progressions     StudentProgression[]
   assessmentScores AssessmentItemScore[]
-  sectionId        String?
-  section          BatchSection?         @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+  classMemberships ClassMembership[]
   shiftId          String?
   shift            Shift?                @relation(fields: [shiftId], references: [id], onDelete: SetNull)
   movements        StudentMovement[]
@@ -223,7 +225,6 @@ model StudentProfile {
   @@index([status])
   @@index([campusId])
   @@index([batchId])
-  @@index([sectionId])
   @@index([shiftId])
   @@map("student_profiles")
 }
@@ -449,16 +450,22 @@ model Course {
 }
 
 model CourseAssignment {
-  id         String   @id @default(uuid())
+  id         String        @id @default(uuid())
   courseId   String
-  course     Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  course     Course        @relation(fields: [courseId], references: [id], onDelete: Cascade)
   lecturerId String
-  lecturer   User     @relation(fields: [lecturerId], references: [id], onDelete: Cascade)
+  lecturer   User          @relation(fields: [lecturerId], references: [id], onDelete: Cascade)
   semesterId String
-  semester   Semester @relation(fields: [semesterId], references: [id], onDelete: Cascade)
-  createdAt  DateTime @default(now())
+  semester   Semester      @relation(fields: [semesterId], references: [id], onDelete: Cascade)
+  /// Empty means the lecturer teaches the whole course; otherwise only this class.
+  sectionId  String?
+  section    BatchSection? @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+  createdAt  DateTime      @default(now())
 
-  @@unique([courseId, lecturerId, semesterId])
+  /// One lecturer per course in a class. Whole-course rows are kept unique by a
+  /// partial index added in the migration.
+  @@unique([sectionId, courseId, semesterId])
+  @@index([courseId, lecturerId, semesterId])
   @@index([lecturerId])
   @@map("course_assignments")
 }
@@ -542,6 +549,8 @@ model Assignment {
   semesterId  String?
   semester    Semester?      @relation(fields: [semesterId], references: [id], onDelete: SetNull)
   class       String?
+  /// Classes it was set for. Empty means everyone taking the course.
+  sectionIds  String[]       @default([])
   title       String
   description String?
   type        AssignmentType @default(DIRECT)
@@ -667,26 +676,26 @@ model AssignmentAnswer {
 }
 
 model Invoice {
-  id               String         @id @default(uuid())
+  id                String         @id @default(uuid())
   /// Sequential, assigned by the database: INV-2026-000001.
-  number           String         @unique @default(dbgenerated("((('INV-'::text || to_char(now(), 'YYYY'::text)) || '-'::text) || lpad((nextval('invoice_number_seq'::regclass))::text, 6, '0'::text))"))
-  studentProfileId String
-  studentProfile   StudentProfile @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
-  item             String
-  description      String?
+  number            String         @unique @default(dbgenerated("((('INV-'::text || to_char(now(), 'YYYY'::text)) || '-'::text) || lpad((nextval('invoice_number_seq'::regclass))::text, 6, '0'::text))"))
+  studentProfileId  String
+  studentProfile    StudentProfile @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
+  item              String
+  description       String?
   // Net amount to pay: the fee less discountAmount and scholarshipAmount.
-  amount           Float
-  discountAmount   Float          @default(0)
-  scholarshipAmount Float         @default(0)
-  paidAmount       Float          @default(0)
-  feeType          FeeType?
-  feeStructureId   String?
-  feeStructure     FeeStructure?  @relation(fields: [feeStructureId], references: [id], onDelete: SetNull)
-  dueDate          DateTime?
-  status           InvoiceStatus  @default(PENDING)
-  semesterId       String?
-  semester         Semester?      @relation(fields: [semesterId], references: [id], onDelete: SetNull)
-  createdAt        DateTime       @default(now())
+  amount            Float
+  discountAmount    Float          @default(0)
+  scholarshipAmount Float          @default(0)
+  paidAmount        Float          @default(0)
+  feeType           FeeType?
+  feeStructureId    String?
+  feeStructure      FeeStructure?  @relation(fields: [feeStructureId], references: [id], onDelete: SetNull)
+  dueDate           DateTime?
+  status            InvoiceStatus  @default(PENDING)
+  semesterId        String?
+  semester          Semester?      @relation(fields: [semesterId], references: [id], onDelete: SetNull)
+  createdAt         DateTime       @default(now())
 
   courseRegistration StudentEnrollment?
   payments           Payment[]
@@ -701,40 +710,40 @@ model Invoice {
 
 /// Institution-wide preferences: name, logo, brand colour, contact details. One row, id "default".
 model SystemSetting {
-  id             String    @id @default("default")
-  universityName String    @default("PUST University")
-  shortName      String    @default("PUST")
+  id               String    @id @default("default")
+  universityName   String    @default("PUST University")
+  shortName        String    @default("PUST")
   /// The name of the system shown in the browser tab and emails.
-  systemTitle    String    @default("University ERP")
+  systemTitle      String    @default("University ERP")
   /// Hex colour, e.g. #1450d2. Drives the whole interface.
-  primaryColor   String    @default("#1450d2")
-  logoFile       String?
-  logoUpdatedAt  DateTime?
+  primaryColor     String    @default("#1450d2")
+  logoFile         String?
+  logoUpdatedAt    DateTime?
   /// The small square icon shown in the browser tab.
-  faviconFile    String?
+  faviconFile      String?
   faviconUpdatedAt DateTime?
-  address        String?
-  phone          String?
-  email          String?
-  website        String?
-  currencySymbol String    @default("$")
-  updatedBy      String?
-  updatedAt      DateTime  @updatedAt
+  address          String?
+  phone            String?
+  email            String?
+  website          String?
+  currencySymbol   String    @default("$")
+  updatedBy        String?
+  updatedAt        DateTime  @updatedAt
 
   @@map("system_settings")
 }
 
 /// How billing reacts to students joining, leaving or changing program. One row, id "default".
 model FinanceSetting {
-  id                       String  @id @default("default")
+  id                       String   @id @default("default")
   /// Bill a student from the fee structures as soon as they are registered for a semester.
-  autoBillOnRegistration   Boolean @default(true)
-  defaultInstallments      Int     @default(1)
-  dueDaysAfterRegistration Int     @default(30)
+  autoBillOnRegistration   Boolean  @default(true)
+  defaultInstallments      Int      @default(1)
+  dueDaysAfterRegistration Int      @default(30)
   /// Cancel a withdrawn student's unpaid invoices for that semester.
-  cancelOnWithdrawal       Boolean @default(true)
+  cancelOnWithdrawal       Boolean  @default(true)
   /// Cancel and re-issue unpaid invoices when a student changes program.
-  rebillOnProgramChange    Boolean @default(true)
+  rebillOnProgramChange    Boolean  @default(true)
   updatedAt                DateTime @updatedAt
 
   @@map("finance_settings")
@@ -754,25 +763,25 @@ model InvoiceInstallment {
 }
 
 model Payment {
-  id        String        @id @default(uuid())
+  id             String        @id @default(uuid())
   /// Sequential, assigned by the database: RCP-2026-000001.
-  receiptNumber String    @unique @default(dbgenerated("((('RCP-'::text || to_char(now(), 'YYYY'::text)) || '-'::text) || lpad((nextval('receipt_number_seq'::regclass))::text, 6, '0'::text))"))
-  invoiceId String
-  invoice   Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  receiptNumber  String        @unique @default(dbgenerated("((('RCP-'::text || to_char(now(), 'YYYY'::text)) || '-'::text) || lpad((nextval('receipt_number_seq'::regclass))::text, 6, '0'::text))"))
+  invoiceId      String
+  invoice        Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
   /// Applied to the invoice. Negative on a reversal.
-  amount    Float
+  amount         Float
   /// Received above the invoice balance and kept as student credit.
-  excess    Float         @default(0)
-  method    PaymentMethod @default(CARD)
-  ref       String?
-  paidAt    DateTime      @default(now())
+  excess         Float         @default(0)
+  method         PaymentMethod @default(CARD)
+  ref            String?
+  paidAt         DateTime      @default(now())
   /// The cashier.
-  recordedBy String?
-  recorder   User?        @relation("PaymentRecorder", fields: [recordedBy], references: [id], onDelete: SetNull)
+  recordedBy     String?
+  recorder       User?         @relation("PaymentRecorder", fields: [recordedBy], references: [id], onDelete: SetNull)
   /// A reversal is its own record pointing at the payment it undoes; the original is never changed.
-  reversalOfId   String?  @unique
-  reversalOf     Payment? @relation("PaymentReversal", fields: [reversalOfId], references: [id], onDelete: Restrict)
-  reversal       Payment? @relation("PaymentReversal")
+  reversalOfId   String?       @unique
+  reversalOf     Payment?      @relation("PaymentReversal", fields: [reversalOfId], references: [id], onDelete: Restrict)
+  reversal       Payment?      @relation("PaymentReversal")
   reversalReason String?
 
   @@index([invoiceId])
@@ -935,34 +944,34 @@ enum PayrollItemStatus {
 }
 
 model FeeStructure {
-  id           String      @id @default(uuid())
-  code         String      @unique
-  name         String
-  description  String?
-  type         FeeType     @default(TUITION)
-  amount       Float
-  frequency    String      @default("PER_SEMESTER")
-  applyTo      FeeApplyTo  @default(ALL)
-  programId    String?
-  program      Program?    @relation(fields: [programId], references: [id], onDelete: SetNull)
-  facultyId    String?
-  faculty      Faculty?    @relation(fields: [facultyId], references: [id], onDelete: SetNull)
-  departmentId String?
-  department   Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
-  campusId     String?
-  campus       Campus?     @relation(fields: [campusId], references: [id], onDelete: SetNull)
-  yearOfStudy  Int?
+  id             String         @id @default(uuid())
+  code           String         @unique
+  name           String
+  description    String?
+  type           FeeType        @default(TUITION)
+  amount         Float
+  frequency      String         @default("PER_SEMESTER")
+  applyTo        FeeApplyTo     @default(ALL)
+  programId      String?
+  program        Program?       @relation(fields: [programId], references: [id], onDelete: SetNull)
+  facultyId      String?
+  faculty        Faculty?       @relation(fields: [facultyId], references: [id], onDelete: SetNull)
+  departmentId   String?
+  department     Department?    @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  campusId       String?
+  campus         Campus?        @relation(fields: [campusId], references: [id], onDelete: SetNull)
+  yearOfStudy    Int?
   /// Narrowing, on top of applyTo. Empty means no restriction.
   academicYearId String?
-  academicYear   AcademicYear? @relation(fields: [academicYearId], references: [id], onDelete: SetNull)
+  academicYear   AcademicYear?  @relation(fields: [academicYearId], references: [id], onDelete: SetNull)
   /// The semester of the year this fee is charged in (1 = first semester).
   semesterNumber Int?
   batchId        String?
-  batch          Batch?        @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  batch          Batch?         @relation(fields: [batchId], references: [id], onDelete: SetNull)
   studentType    FeeStudentType @default(ALL)
-  active       Boolean     @default(true)
-  createdAt    DateTime    @default(now())
-  updatedAt    DateTime    @updatedAt
+  active         Boolean        @default(true)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
 
   invoices Invoice[]
 
@@ -1504,15 +1513,15 @@ enum CalendarEventType {
 }
 
 model AcademicYear {
-  id        String             @id @default(uuid())
+  id            String             @id @default(uuid())
   feeStructures FeeStructure[]
-  name      String             @unique
-  startDate DateTime
-  endDate   DateTime
-  isCurrent Boolean            @default(false)
-  status    AcademicYearStatus @default(PLANNED)
-  createdAt DateTime           @default(now())
-  updatedAt DateTime           @default(now()) @updatedAt
+  name          String             @unique
+  startDate     DateTime
+  endDate       DateTime
+  isCurrent     Boolean            @default(false)
+  status        AcademicYearStatus @default(PLANNED)
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @default(now()) @updatedAt
 
   batches   Batch[]
   curricula ProgramCurriculum[]
@@ -1556,6 +1565,8 @@ model Semester {
   invoices            Invoice[]
   courseAssignments   CourseAssignment[]
   events              AcademicCalendarEvent[]
+  classes             BatchSection[]
+  classMemberships    ClassMembership[]
 
   @@unique([academicYearId, number])
   @@index([code])
@@ -1950,6 +1961,7 @@ model Shift {
   createdAt DateTime @default(now())
 
   students StudentProfile[]
+  classes  BatchSection[]
 
   @@map("shifts")
 }
@@ -1990,20 +2002,51 @@ model Batch {
   @@map("batches")
 }
 
+/// A class: one teaching group of a batch in one academic semester.
 model BatchSection {
-  id        String   @id @default(uuid())
-  batchId   String
-  batch     Batch    @relation(fields: [batchId], references: [id], onDelete: Cascade)
-  name      String
-  capacity  Int?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @default(now()) @updatedAt
+  id            String    @id @default(uuid())
+  batchId       String
+  batch         Batch     @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  /// Empty only for classes made before classes belonged to a semester.
+  semesterId    String?
+  semester      Semester? @relation(fields: [semesterId], references: [id], onDelete: Restrict)
+  name          String
+  code          String?
+  shiftId       String?
+  shift         Shift?    @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+  coordinatorId String?
+  coordinator   User?     @relation("classCoordinator", fields: [coordinatorId], references: [id], onDelete: SetNull)
+  capacity      Int?
+  active        Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @default(now()) @updatedAt
 
-  students       StudentProfile[]
-  timetableSlots TimetableSlot[]
+  members           ClassMembership[]
+  courseAssignments CourseAssignment[]
+  timetableSlots    TimetableSlot[]
 
-  @@unique([batchId, name])
+  @@unique([batchId, semesterId, name])
+  @@unique([semesterId, code])
   @@map("batch_sections")
+}
+
+/// Which class a student sat in, one per semester. Past rows are never rewritten.
+model ClassMembership {
+  id               String         @id @default(uuid())
+  studentProfileId String
+  studentProfile   StudentProfile @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
+  semesterId       String
+  semester         Semester       @relation(fields: [semesterId], references: [id], onDelete: Restrict)
+  sectionId        String
+  section          BatchSection   @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+  assignedBy       String?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @default(now()) @updatedAt
+
+  @@unique([studentProfileId, semesterId])
+  @@index([sectionId])
+  @@index([semesterId])
+  @@map("class_memberships")
 }
 
 enum MovementType {

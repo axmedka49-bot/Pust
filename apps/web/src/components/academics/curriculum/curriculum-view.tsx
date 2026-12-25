@@ -95,13 +95,15 @@ export function CurriculumView({ id }: { id: string }) {
     (_, i) => i + 1,
   );
 
-  const ask = (action: 'publish' | 'archive') =>
+  const ask = (action: 'publish' | 'unpublish' | 'archive') =>
     setConfirm({
       title: `${humanize(action.toUpperCase())} ${c.name}?`,
       description:
         action === 'publish'
           ? 'Once published this version can no longer be edited. Changes need a new version.'
-          : 'An archived version stays with its students but cannot be given to new batches.',
+          : action === 'unpublish'
+            ? 'This version becomes a draft you can edit. Students of the program who were never given a specific version stop following it until you publish it again.'
+            : 'An archived version stays with its students but cannot be given to new batches.',
       confirmLabel: humanize(action.toUpperCase()),
       run: () => change.mutate({ path: action, method: 'POST', done: `Curriculum ${action}d` }),
     });
@@ -126,6 +128,11 @@ export function CurriculumView({ id }: { id: string }) {
         </div>
         <div className="flex flex-wrap gap-2">
           {draft && <Button onClick={() => ask('publish')}>Publish</Button>}
+          {c.status === 'PUBLISHED' && c.batches.length === 0 && (
+            <Button variant="outline" onClick={() => ask('unpublish')}>
+              Unpublish
+            </Button>
+          )}
           {c.status === 'PUBLISHED' && (
             <Button variant="outline" onClick={() => ask('archive')}>
               Archive

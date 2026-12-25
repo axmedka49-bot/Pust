@@ -239,3 +239,45 @@ export async function uploadStudentDocuments(files: File[]) {
     body,
   });
 }
+// ---- Bulk student import ----
+export interface ImportBatch {
+  id: string;
+  code: string;
+  name: string;
+  program: string;
+  free: number | null;
+  classes: { id: string; name: string; semester: string; free: number | null }[];
+}
+
+export interface ImportTarget {
+  batchId: string;
+  sectionId?: string;
+  file: File;
+}
+
+export interface ImportPreview {
+  rows: { row: number; firstName: string; lastName: string; email: string; errors: string[] }[];
+  blockers: string[];
+  valid: number;
+}
+
+export interface ImportResult {
+  students: { id: string; studentId: string; name: string; email: string }[];
+  skipped: { row: number; email: string; errors: string[] }[];
+  placementError?: string;
+  password: string;
+}
+
+const importForm = ({ batchId, sectionId, file }: ImportTarget) => {
+  const form = new FormData();
+  form.append('batchId', batchId);
+  if (sectionId) form.append('sectionId', sectionId);
+  form.append('file', file);
+  return form;
+};
+
+export const importOptions = () => api<ImportBatch[]>('/api/v1/registrar/students/import/options');
+export const previewImport = (target: ImportTarget) =>
+  api<ImportPreview>('/api/v1/registrar/students/import/preview', { method: 'POST', body: importForm(target) });
+export const importStudents = (target: ImportTarget) =>
+  api<ImportResult>('/api/v1/registrar/students/import', { method: 'POST', body: importForm(target) });

@@ -9,6 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcryptjs';
 import { Role, User, UserStatus } from '@prisma/client';
 import { AuthUser, RoleKey } from '@university-erp/shared';
+import { DEFAULT_STUDENT_PASSWORD } from '../common/constants/student-password';
 import { PrismaService } from '../prisma/prisma.service';
 import { TokenService } from './token.service';
 import { OtpService } from './otp.service';
@@ -237,8 +238,12 @@ export class AuthService {
   async resetPassword(dto: ResetPasswordDto): Promise<{ reset: boolean }> {
     const payload = this.tokens.verifyVerifyToken(dto.token);
     if (payload.type !== 'reset') throw new UnauthorizedException('Invalid reset token');
+    this.refuseStartingPassword(dto.newPassword);
     const hash = await bcrypt.hash(dto.newPassword, PASSWORD_ROUNDS);
-    await this.prisma.user.update({ where: { id: payload.sub }, data: { passwordHash: hash } });
+    await this.prisma.user.update({
+      where: { id: payload.sub },
+      data: { passwordHash: hash, mustChangePassword: false },
+    });
     return { reset: true };
   }
 
@@ -247,13 +252,23 @@ export class AuthService {
     if (!user) throw new UnauthorizedException('User not found');
     const valid = await bcrypt.compare(currentPassword, user.passwordHash);
     if (!valid) throw new UnauthorizedException('Current password is incorrect');
+    this.refuseStartingPassword(newPassword);
+    if (newPassword === currentPassword) {
+      throw new BadRequestException('The new password must be different from the current one');
+    }
     const hash = await bcrypt.hash(newPassword, PASSWORD_ROUNDS);
-    await this.prisma.user.update({ where: { id: userId }, data: { passwordHash: hash } });
+    await this.prisma.user.update({ where: { id: userId }, data: { passwordHash: hash, mustChangePassword: false } });
     await this.audit.record({ userId, action: 'user.password.change', entityType: 'User', entityId: userId });
     return { changed: true };
   }
 
   // ---------------------------------------------------------------------------
+
+  private refuseStartingPassword(password: string) {
+    if (password === DEFAULT_STUDENT_PASSWORD) {
+      throw new BadRequestException('Choose a password of your own, not the starting one');
+    }
+  }
 
   private async issueSession(user: User): Promise<LoginResult> {
     const roles = await this.prisma.role.findMany({
@@ -300,6 +315,7 @@ export class AuthService {
       campusId: user.campusId,
       emailVerified: user.emailVerified,
       twoFactorEnabled: user.twoFactorEnabled,
+      mustChangePassword: user.mustChangePassword,
     };
   }
 

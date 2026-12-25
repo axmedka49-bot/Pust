@@ -19,6 +19,7 @@ const PROTECTED_PREFIXES = [
   '/profile',
   '/settings',
   '/access-required',
+  '/change-password',
 ];
 
 export function middleware(request: NextRequest) {
@@ -62,6 +63,7 @@ export const config = {
     '/profile/:path*',
     '/settings/:path*',
     '/access-required',
+    '/change-password',
     '/login',
     '/register',
     '/forgot-password',

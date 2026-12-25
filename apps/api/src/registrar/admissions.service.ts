@@ -4,7 +4,6 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
-import { randomBytes } from 'crypto';
 import { Prisma, StudentGender, StudentStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -15,6 +14,8 @@ import {
   RejectApplicationDto,
   UpdateApplicationDto,
 } from './dto/registrar.dto';
+import { DEFAULT_STUDENT_PASSWORD } from '../common/constants/student-password';
+import { createStudentAccount } from './student-accounts';
 
 const PASSWORD_ROUNDS = 12;
 
@@ -209,21 +210,7 @@ export class AdmissionsService {
       throw new BadRequestException('An account with this email already exists');
     }
 
-    const tempPassword = randomBytes(6).toString('hex');
-    const user = await this.prisma.user.create({
-      data: {
-        email: application.email,
-        passwordHash: await bcrypt.hash(tempPassword, PASSWORD_ROUNDS),
-        firstName: application.firstName,
-        lastName: application.lastName,
-        status: 'ACTIVE',
-        emailVerified: false,
-        campusId: application.campusId,
-        roles: { connect: [{ key: 'STUDENT' }] },
-      },
-    });
-
-    const studentId = await this.nextStudentId();
+    const tempPassword = DEFAULT_STUDENT_PASSWORD;
     const programName =
       application.program?.name ??
       application.program?.code ??
@@ -232,10 +219,16 @@ export class AdmissionsService {
     const guardians = (application.guardians as any[]) ?? [];
     const documents = (application.documents as any[]) ?? [];
 
-    const profile = await this.prisma.studentProfile.create({
-      data: {
-        studentId,
-        userId: user.id,
+    const profile = await createStudentAccount(
+      this.prisma,
+      {
+        email: application.email,
+        passwordHash: await bcrypt.hash(tempPassword, PASSWORD_ROUNDS),
+        firstName: application.firstName,
+        lastName: application.lastName,
+        campusId: application.campusId,
+      },
+      {
         campusId: application.campusId,
         dateOfBirth: application.dateOfBirth ?? undefined,
         gender: application.gender ?? StudentGender.NOT_SPECIFIED,
@@ -268,8 +261,8 @@ export class AdmissionsService {
           })),
         },
       },
-      include: { guardians: true, documents: true },
-    });
+    );
+    const { studentId, userId } = profile;
 
     // The student exists now; a full batch must not undo the approval, so report it instead.
     let batchResult: { placed: boolean; message?: string } | undefined;
@@ -304,7 +297,7 @@ export class AdmissionsService {
       action: 'registrar.admission.approve',
       entityType: 'AdmissionApplication',
       entityId: id,
-      meta: { studentId, userId: user.id, batchId, batchPlaced: batchResult?.placed },
+      meta: { studentId, userId, batchId, batchPlaced: batchResult?.placed },
     });
 
     return {
@@ -343,14 +336,6 @@ export class AdmissionsService {
       where: { reference: { startsWith: `APP-${year}-` } },
     });
     return `APP-${year}-${String(count + 1).padStart(5, '0')}`;
-  }
-
-  private async nextStudentId(): Promise<string> {
-    const year = new Date().getFullYear();
-    const count = await this.prisma.studentProfile.count({
-      where: { studentId: { startsWith: `STU-${year}-` } },
-    });
-    return `STU-${year}-${String(count + 1).padStart(4, '0')}`;
   }
 
   private async ensureExists(id: string) {

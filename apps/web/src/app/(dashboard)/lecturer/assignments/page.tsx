@@ -302,7 +302,7 @@ export default function AssignmentsPage() {
             <option value="">All classes</option>
             {(classes.data?.data ?? []).map((c) => (
               <option key={c} value={c}>
-                Class {c}
+                {c}
               </option>
             ))}
           </select>

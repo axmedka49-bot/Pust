@@ -86,6 +86,7 @@ function academicItems(can: (p: PermissionKey) => boolean): NavItem[] {
       icon: UsersRound,
       children: [
         link('Batches', '/academics/batches'),
+        link('Classes', '/academics/classes'),
         link('Shifts', '/academics/shifts'),
         link('Student transfers', '/academics/student-transfers'),
       ],

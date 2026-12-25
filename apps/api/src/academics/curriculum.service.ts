@@ -140,6 +140,25 @@ export class CurriculumService {
     return published;
   }
 
+  /** Returns a published version to draft, for fixing a mistake before anyone is given it. */
+  async unpublish(id: string, actorId: string) {
+    // One statement, so a batch or student cannot be given the version in between.
+    const { count } = await this.prisma.programCurriculum.updateMany({
+      where: { id, status: 'PUBLISHED', batches: { none: {} }, students: { none: {} } },
+      data: { status: 'DRAFT', publishedAt: null, publishedBy: null },
+    });
+    if (!count) {
+      const curriculum = await this.find(id);
+      throw new BadRequestException(
+        curriculum.status !== 'PUBLISHED'
+          ? 'Only a published curriculum can be unpublished'
+          : 'Batches or students already follow this version. Create a new version instead',
+      );
+    }
+    await this.trace('curriculum.unpublish', id, actorId);
+    return this.find(id);
+  }
+
   async archive(id: string, actorId: string) {
     const curriculum = await this.find(id);
     if (curriculum.status !== 'PUBLISHED') {

@@ -118,8 +118,8 @@ export function BatchView({ id }: { id: string }) {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatTile label="Students" value={b.students} />
         <StatTile label="Capacity" value={b.capacity ?? 'No limit'} />
-        <StatTile label="Sections" value={b.sections.length} />
-        <StatTile label="Without a section" value={b.unsectioned} />
+        <StatTile label="Classes" value={b.sections.length} />
+        <StatTile label="Without a class now" value={b.unsectioned} />
       </div>
 
       <Card className="p-4">

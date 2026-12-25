@@ -15,7 +15,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { EmptyState, ErrorState, LoadingState } from '@/components/data/states';
-import { selectCls, type Member, type Page, type Section } from './types';
+import { classLabel, openClasses, selectCls, type Member, type Page, type Section } from './types';
 
 export interface MembershipDialogProps {
   batchId: string;
@@ -116,11 +116,11 @@ export function AddStudentsDialog({ batchId, sections, open, onClose, onDone }: 
             </Button>
           </div>
         )}
-        <select aria-label="Section" className={selectCls} value={sectionId} onChange={(e) => setSectionId(e.target.value)}>
-          <option value="">No section yet</option>
-          {sections.map((s) => (
+        <select aria-label="Class" className={selectCls} value={sectionId} onChange={(e) => setSectionId(e.target.value)}>
+          <option value="">No class yet</option>
+          {openClasses(sections).map((s) => (
             <option key={s.id} value={s.id}>
-              {s.name}
+              {classLabel(s)}
             </option>
           ))}
         </select>

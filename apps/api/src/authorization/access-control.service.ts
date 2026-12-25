@@ -16,6 +16,11 @@ export class AccessControlService {
    * unioning the permissions granted through all of their roles.
    * Always reconciles against the DB so grant/revokes take effect immediately.
    */
+  async mustChangePassword(userId: string): Promise<boolean> {
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { mustChangePassword: true } });
+    return user?.mustChangePassword ?? false;
+  }
+
   async effectivePermissions(userId: string): Promise<PermissionKey[]> {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },

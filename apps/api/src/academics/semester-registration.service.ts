@@ -30,7 +30,7 @@ const studentInclude = {
   user: { select: { firstName: true, lastName: true } },
   academicProgram: { select: { code: true, totalSemesters: true } },
   batch: { select: { name: true } },
-  section: { select: { name: true } },
+  classMemberships: { select: { semesterId: true, section: { select: { name: true } } } },
   semesterEnrollments: {
     select: {
       id: true,
@@ -45,8 +45,14 @@ const studentInclude = {
 
 type Student = Prisma.StudentProfileGetPayload<{ include: typeof studentInclude }>;
 
+const classOf = (s: Student, semesterId: string) =>
+  s.classMemberships.find((m) => m.semesterId === semesterId)?.section.name ?? null;
+
 /** Registering students for a semester. Separate from batch membership. */
 import { closeGraded, dropRegistrations, registerCourse } from './course-registration.util';
+import { unseat } from './class.util';
+import { CarryoverService } from './carryover.service';
+import { outstandingResults, publishedResults } from './results.util';
 
 @Injectable()
 export class SemesterRegistrationService {
@@ -55,6 +61,7 @@ export class SemesterRegistrationService {
     private readonly audit: AuditService,
     private readonly clearance: ClearanceService,
     private readonly finance: FinanceService,
+    private readonly carryover: CarryoverService,
   ) {}
 
   policy() {
@@ -142,6 +149,7 @@ export class SemesterRegistrationService {
         where: { id },
         data: { status: 'WITHDRAWN', withdrawnAt: new Date() },
       });
+      await unseat(tx, [record.studentProfileId], actorId, { where: { semesterId: record.semesterId }, reason });
       await closeGraded(tx, record.studentProfileId);
       await dropRegistrations(tx, {
         studentProfileId: record.studentProfileId,
@@ -180,7 +188,7 @@ export class SemesterRegistrationService {
         status: 'ENROLLED' as const,
         semesterNumber: result.semesterNumber,
         batchName: student.batch?.name ?? null,
-        sectionName: student.section?.name ?? null,
+        sectionName: classOf(student, semester.id),
         registeredBy: actorId,
         overrideReason: result.issues.length ? reason : null,
         enrolledAt: new Date(),
@@ -207,6 +215,11 @@ export class SemesterRegistrationService {
             : 0;
         });
         registered++;
+        // Beyond the last semester there is nothing new to take, only what was failed.
+        if (result.extra && options.registerCourses && semester.type === 'REGULAR') {
+          const retakes = await this.carryover.registerFailed(student.id, semester.id, actorId ?? '');
+          courses += retakes.failed - retakes.refused.length;
+        }
         // Billing must never undo a registration that already succeeded.
         await this.finance.autoBill(student.id, semester.id, actorId).catch(() => undefined);
       } catch (error) {
@@ -244,6 +257,10 @@ export class SemesterRegistrationService {
   private async assess(semester: Semester, students: Student[]) {
     const policy = await this.policy();
     const clearances = await this.clearance.evaluate(students.map((s) => s.id), 'REGISTRATION');
+    const [results, equivalencies] = await Promise.all([
+      publishedResults(this.prisma, students.map((s) => s.id)),
+      this.prisma.courseEquivalency.findMany(),
+    ]);
     const today = new Date(new Date().toISOString().slice(0, 10));
 
     const shared: string[] = [];
@@ -267,7 +284,14 @@ export class SemesterRegistrationService {
       const summer = semester.type === 'SUMMER';
       const next = summer ? Math.max(reached, 1) : repeating ? Math.max(reached, 1) : reached + 1;
       const registered = Boolean(existing && existing.status !== 'WITHDRAWN');
-      const semesterNumber = registered ? (existing!.semesterNumber ?? next) : next;
+      // A student who still has a failed course may register after the last semester to make it up.
+      const total = s.academicProgram?.totalSemesters;
+      const extra =
+        !summer &&
+        total !== undefined &&
+        next > total &&
+        outstandingResults(results.filter((r) => r.studentProfileId === s.id), equivalencies).length > 0;
+      const semesterNumber = registered ? (existing!.semesterNumber ?? next) : extra ? total! : next;
       const clear = clearances.get(s.id)!;
       const balance = clear.balance;
 
@@ -294,12 +318,13 @@ export class SemesterRegistrationService {
         name: `${s.user.firstName} ${s.user.lastName}`,
         program: s.academicProgram?.code ?? null,
         batch: s.batch?.name ?? null,
-        section: s.section?.name ?? null,
+        section: classOf(s, semester.id),
         registrationId: existing?.id ?? null,
         registrationStatus: existing?.status ?? null,
         semesterNumber,
         balance,
         clearance: clear.status,
+        extra,
         issues,
         eligible: !issues.length,
       };
@@ -310,7 +335,7 @@ export class SemesterRegistrationService {
     const where: Prisma.StudentProfileWhereInput = {
       programId: f.programId || undefined,
       batchId: f.batchId || undefined,
-      sectionId: f.sectionId || undefined,
+      classMemberships: f.sectionId ? { some: { sectionId: f.sectionId } } : undefined,
     };
     if (!f.programId && f.departmentId) where.academicProgram = { departmentId: f.departmentId };
     else if (!f.programId && f.facultyId) where.academicProgram = { department: { facultyId: f.facultyId } };

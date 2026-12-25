@@ -3,6 +3,7 @@ import { BatchStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { MovementsService } from './movements.service';
+import { currentSemesterId } from './class.util';
 
 const PAGE_SIZE = 20;
 const name = { select: { firstName: true, lastName: true } } as const;
@@ -24,15 +25,24 @@ export class BatchesService {
         admissionYear: true,
         startingSemester: true,
         curriculum: { select: { id: true, name: true } },
-        sections: { orderBy: { name: 'asc' }, include: { _count: { select: { students: true } } } },
+        sections: {
+          orderBy: [{ semester: { startDate: 'desc' } }, { name: 'asc' }],
+          include: {
+            semester: { select: { id: true, name: true, status: true } },
+            _count: { select: { members: true } },
+          },
+        },
       },
     });
     if (!batch) throw new NotFoundException('Batch not found');
 
     const members = { batchId: id };
+    const semesterId = await currentSemesterId(this.prisma);
     const [students, unsectioned, gpa, registrations, grades] = await Promise.all([
       this.prisma.studentProfile.count({ where: members }),
-      this.prisma.studentProfile.count({ where: { ...members, sectionId: null } }),
+      this.prisma.studentProfile.count({
+        where: { ...members, classMemberships: { none: { semesterId: semesterId ?? '' } } },
+      }),
       this.prisma.studentProfile.aggregate({
         where: { ...members, currentGpa: { not: null } },
         _avg: { currentGpa: true },
@@ -76,10 +86,14 @@ export class BatchesService {
     };
   }
 
-  /** Members of the batch, optionally of one section ("none" = without a section). */
-  students(id: string, query: { search?: string; sectionId?: string; page?: string }) {
+  /** Members of the batch, optionally of one class ("none" = without a class this semester). */
+  async students(id: string, query: { search?: string; sectionId?: string; page?: string }) {
     const where: Prisma.StudentProfileWhereInput = { batchId: id };
-    if (query.sectionId) where.sectionId = query.sectionId === 'none' ? null : query.sectionId;
+    if (query.sectionId === 'none') {
+      where.classMemberships = { none: { semesterId: (await currentSemesterId(this.prisma)) ?? '' } };
+    } else if (query.sectionId) {
+      where.classMemberships = { some: { sectionId: query.sectionId } };
+    }
     return this.page(where, query);
   }
 
@@ -159,6 +173,7 @@ export class BatchesService {
       const contains = { contains: query.search.trim(), mode: 'insensitive' as const };
       where.OR = [{ studentId: contains }, { user: { firstName: contains } }, { user: { lastName: contains } }];
     }
+    const semesterId = await currentSemesterId(this.prisma);
     const [total, rows] = await this.prisma.$transaction([
       this.prisma.studentProfile.count({ where }),
       this.prisma.studentProfile.findMany({
@@ -169,7 +184,10 @@ export class BatchesService {
           status: true,
           currentGpa: true,
           user: name,
-          section: { select: { name: true } },
+          classMemberships: {
+            where: { semesterId: semesterId ?? '' },
+            select: { section: { select: { name: true } } },
+          },
         },
         orderBy: { studentId: 'asc' },
         skip: (page - 1) * PAGE_SIZE,
@@ -177,10 +195,10 @@ export class BatchesService {
       }),
     ]);
     return {
-      data: rows.map(({ user, section, ...s }) => ({
+      data: rows.map(({ user, classMemberships, ...s }) => ({
         ...s,
         name: `${user.firstName} ${user.lastName}`,
-        section: section?.name ?? null,
+        section: classMemberships[0]?.section.name ?? null,
       })),
       meta: { page, limit: PAGE_SIZE, total, totalPages: Math.ceil(total / PAGE_SIZE) },
     };

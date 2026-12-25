@@ -233,11 +233,9 @@ async function seedTimetable() {
       );
       if (!match) continue;
       const key = { courseId: course.id, lecturerId: match.id, semesterId: semester.id };
-      await prisma.courseAssignment.upsert({
-        where: { courseId_lecturerId_semesterId: key },
-        update: {},
-        create: key,
-      });
+      if (!(await prisma.courseAssignment.findFirst({ where: { ...key, sectionId: null } }))) {
+        await prisma.courseAssignment.create({ data: key });
+      }
     }
   }
 

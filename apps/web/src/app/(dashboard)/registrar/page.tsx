@@ -1,9 +1,10 @@
 import Link from 'next/link';
-import { FileInput, GraduationCap, FileText, UserPlus, type LucideIcon } from 'lucide-react';
+import { FileInput, FileSpreadsheet, GraduationCap, FileText, UserPlus, type LucideIcon } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 
 const ITEMS: { href: string; label: string; icon: LucideIcon; desc: string }[] = [
   { href: '/registrar/register', label: 'Register Student', icon: UserPlus, desc: 'Create a full student record with parents and documents' },
+  { href: '/registrar/import', label: 'Import Students', icon: FileSpreadsheet, desc: 'Add many students at once from an Excel file' },
   { href: '/registrar/admissions', label: 'Admissions', icon: FileInput, desc: 'Applicant intake, review and enrolment decisions' },
   { href: '/registrar/academic-history', label: 'Academic History', icon: FileText, desc: 'Transcript and academic records per student' },
   { href: '/registrar/graduation', label: 'Graduation', icon: GraduationCap, desc: 'Eligibility audit and graduation confirmation' },

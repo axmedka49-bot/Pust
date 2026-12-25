@@ -30,6 +30,13 @@ const slug = (name: string) => name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-60);
 export class StudentPortalController {
   constructor(private readonly portal: StudentPortalService) {}
 
+  @Get('profile')
+  @Permissions(Permission.VIEW_OWN_RECORDS)
+  @ApiOperation({ summary: 'The authenticated student\'s own record' })
+  profile(@CurrentUser('id') userId: string) {
+    return this.portal.profile(userId);
+  }
+
   @Get('courses')
   @Permissions(Permission.VIEW_OWN_RECORDS)
   @ApiOperation({ summary: 'Courses the authenticated student is enrolled in' })

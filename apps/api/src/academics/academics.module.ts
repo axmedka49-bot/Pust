@@ -24,6 +24,8 @@ import { ProgressionService } from './progression.service';
 import { CarryoverController } from './carryover.controller';
 import { CarryoverService } from './carryover.service';
 import { buildEntityControllers } from './entity.controller';
+import { ClassesController } from './classes.controller';
+import { ClassesService } from './classes.service';
 import { AuditModule } from '../audit/audit.module';
 
 const ENTITY_PATHS = [
@@ -62,8 +64,9 @@ const ENTITY_CONTROLLERS = buildEntityControllers(ENTITY_PATHS);
     ProgressionController,
     GradingController,
     CarryoverController,
+    ClassesController,
   ],
-  providers: [AcademicsService, AcademicOperationsService, SemesterTransitionsService, SemesterEnrollmentService, MovementsService, OverviewService, CalendarService, BatchesService, CurriculumService, SemesterRegistrationService, ProgressionService, CarryoverService],
+  providers: [AcademicsService, AcademicOperationsService, SemesterTransitionsService, SemesterEnrollmentService, MovementsService, OverviewService, CalendarService, BatchesService, CurriculumService, SemesterRegistrationService, ProgressionService, CarryoverService, ClassesService],
   exports: [AcademicOperationsService, SemesterEnrollmentService, MovementsService],
 })
 export class AcademicsModule {}

@@ -55,7 +55,13 @@ export interface TimetableOptions {
   courses: { id: string; code: string; title: string }[];
   rooms: { id: string; code: string; name: string; capacity: number }[];
   lecturers: { id: string; firstName: string; lastName: string }[];
-  sections: { id: string; name: string; batch: { code: string } }[];
+  sections: {
+    id: string;
+    name: string;
+    semesterId: string | null;
+    semester: { name: string } | null;
+    batch: { code: string };
+  }[];
   programs: { id: string; name: string }[];
 }
 

@@ -14,7 +14,7 @@ const selectCls = 'h-9 w-full rounded-md border border-input bg-background px-3 
 
 const VIEWS = [
   { key: '', label: 'Whole timetable' },
-  { key: 'sectionId', label: 'By section' },
+  { key: 'sectionId', label: 'By class' },
   { key: 'lecturerId', label: 'By lecturer' },
   { key: 'roomId', label: 'By room' },
   { key: 'programId', label: 'By program' },
@@ -22,7 +22,7 @@ const VIEWS = [
 
 function choices(options: TimetableOptions | undefined, view: string) {
   if (!options) return [];
-  if (view === 'sectionId') return options.sections.map((s) => ({ id: s.id, label: `${s.batch.code} ${s.name}` }));
+  if (view === 'sectionId') return options.sections.map((s) => ({ id: s.id, label: `${s.batch.code} ${s.name} · ${s.semester?.name ?? ''}` }));
   if (view === 'lecturerId') return options.lecturers.map((l) => ({ id: l.id, label: `${l.firstName} ${l.lastName}` }));
   if (view === 'roomId') return options.rooms.map((r) => ({ id: r.id, label: `${r.code} ${r.name}` }));
   return options.programs.map((p) => ({ id: p.id, label: p.name }));
@@ -61,7 +61,7 @@ export default function TimetableWeeklyPage() {
     <div className="space-y-6">
       <PageHeading
         title="Weekly timetable"
-        description="Classes by semester, section, lecturer, room or program."
+        description="Classes by semester, class group, lecturer, room or program."
         backHref="/timetable"
         backLabel="Timetable"
         actions={

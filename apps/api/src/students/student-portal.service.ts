@@ -8,6 +8,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { FinanceService } from '../finance/finance.service';
 import { ClearanceService } from '../finance/clearance.service';
+import { StudentStandingService } from './student-standing.service';
 
 interface AssignmentFile {
   originalname: string;
@@ -28,6 +29,7 @@ export class StudentPortalService {
     private readonly prisma: PrismaService,
     private readonly finance: FinanceService,
     private readonly clearance: ClearanceService,
+    private readonly standing: StudentStandingService,
   ) {}
 
   private async profileFor(userId: string) {
@@ -39,6 +41,31 @@ export class StudentPortalService {
     return profile;
   }
 
+  /** The signed-in student's own details, for their dashboard. */
+  async profile(userId: string) {
+    const p = await this.profileFor(userId);
+    const [standing, semesters, held, program] = await Promise.all([
+      this.standing.standingMap([p.id]),
+      this.standing.currentSemesterMap([p.id]),
+      this.withheld(p.id),
+      p.programId
+        ? this.prisma.program.findUnique({ where: { id: p.programId }, select: { department: { select: { name: true } } } })
+        : null,
+    ]);
+    return {
+      studentId: p.studentId,
+      status: p.status,
+      user: { firstName: p.user.firstName, lastName: p.user.lastName, email: p.user.email },
+      program: p.program,
+      department: p.department ?? program?.department.name ?? null,
+      campus: p.campus ? { name: p.campus.name } : null,
+      yearOfStudy: standing.get(p.id)?.year ?? null,
+      currentSemester: semesters.get(p.id) ?? null,
+      // Held with the rest of the results while fees are outstanding.
+      currentGpa: held ? null : p.currentGpa,
+    };
+  }
+
   async courses(userId: string) {
     const profile = await this.profileFor(userId);
     const enrollments = await this.prisma.studentEnrollment.findMany({
@@ -48,6 +75,8 @@ export class StudentPortalService {
           include: {
             departmentInfo: { select: { name: true } },
             courseAssignments: {
+              // Never name the lecturer of a class the student is not in.
+              where: { OR: [{ sectionId: null }, { section: { members: { some: { studentProfileId: profile.id } } } }] },
               include: { lecturer: { select: { firstName: true, lastName: true } } },
               orderBy: { semester: { startDate: 'desc' } },
             },
@@ -62,8 +91,9 @@ export class StudentPortalService {
       studentId: profile.studentId,
       courses: latest.map(({ course, semesterId }) => {
         const { courseAssignments, departmentInfo, ...rest } = course;
+        const thisSemester = courseAssignments.filter((a) => a.semesterId === semesterId);
         const assigned =
-          courseAssignments.find((a) => a.semesterId === semesterId) ?? courseAssignments[0];
+          thisSemester.find((a) => a.sectionId) ?? thisSemester[0] ?? courseAssignments[0];
         return {
           ...rest,
           department: departmentInfo?.name ?? course.department,
@@ -139,7 +169,8 @@ export class StudentPortalService {
       },
       orderBy: { dueAt: 'asc' },
     });
-    const visible = assignments.filter((a) => this.isVisibleToStudent(a, enrollments));
+    const classes = await this.classesOf(profile.id);
+    const visible = assignments.filter((a) => this.isVisibleToStudent(a, enrollments, classes));
     return {
       studentId: profile.studentId,
       assignments: visible.map((a) => ({
@@ -176,7 +207,7 @@ export class StudentPortalService {
     });
     if (!assignment) throw new NotFoundException('Assignment not found');
     if (!assignment.published) throw new ForbiddenException('This assignment is not open');
-    if (!this.isVisibleToStudent(assignment, enrollments)) {
+    if (!this.isVisibleToStudent(assignment, enrollments, await this.classesOf(profile.id))) {
       throw new ForbiddenException('This assignment is not assigned to you');
     }
 
@@ -241,7 +272,11 @@ export class StudentPortalService {
       orderBy: { enrolledAt: 'desc' },
     });
     if (!enrolled) throw new NotFoundException('Not enrolled in this course this semester');
-    if (assignment.class && enrolled.class && assignment.class !== enrolled.class) {
+    const classes = await this.classesOf(profile.id);
+    const otherClass = assignment.sectionIds.length
+      ? !assignment.sectionIds.some((id) => classes.includes(id))
+      : Boolean(assignment.class && enrolled.class && assignment.class !== enrolled.class);
+    if (otherClass) {
       throw new ForbiddenException('This assignment is restricted to your class');
     }
     if (assignment.semesterId && enrolled.semesterId && assignment.semesterId !== enrolled.semesterId) {
@@ -349,14 +384,24 @@ export class StudentPortalService {
     return allowLate ? 'OVERDUE' : 'CLOSED';
   }
 
+  private async classesOf(studentProfileId: string) {
+    const rows = await this.prisma.classMembership.findMany({
+      where: { studentProfileId },
+      select: { sectionId: true },
+    });
+    return rows.map((r) => r.sectionId);
+  }
+
   private isVisibleToStudent(
-    assignment: { courseId: string; class: string | null; semesterId: string | null },
+    assignment: { courseId: string; class: string | null; sectionIds: string[]; semesterId: string | null },
     enrollments: { courseId: string; class: string | null; semesterId: string | null }[],
+    classes: string[],
   ): boolean {
+    if (assignment.sectionIds.length && !assignment.sectionIds.some((id) => classes.includes(id))) return false;
     const matches = enrollments.filter((e) => e.courseId === assignment.courseId);
     if (matches.length === 0) return false;
     return matches.some((e) => {
-      if (assignment.class && e.class && assignment.class !== e.class) return false;
+      if (!assignment.sectionIds.length && assignment.class && e.class && assignment.class !== e.class) return false;
       if (assignment.semesterId && e.semesterId && assignment.semesterId !== e.semesterId) return false;
       return true;
     });

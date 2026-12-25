@@ -13,6 +13,8 @@ import { AuditModule } from '../audit/audit.module';
 import { CampusesModule } from '../campuses/campuses.module';
 import { FinanceModule } from '../finance/finance.module';
 import { StudentsModule } from '../students/students.module';
+import { StudentImportService } from './student-import.service';
+import { StudentImportController } from './student-import.controller';
 import { STUDENT_UPLOADS_DIR } from '../students/student-documents.controller';
 
 if (!existsSync(STUDENT_UPLOADS_DIR)) {
@@ -26,12 +28,14 @@ if (!existsSync(STUDENT_UPLOADS_DIR)) {
     AcademicHistoryController,
     GraduationController,
     StudentRegistrationController,
+    StudentImportController,
   ],
   providers: [
     AdmissionsService,
     AcademicHistoryService,
     GraduationService,
     StudentRegistrationService,
+    StudentImportService,
   ],
 })
 export class RegistrarModule {}

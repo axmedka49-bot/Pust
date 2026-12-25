@@ -105,6 +105,12 @@ export class CurriculumController {
     return this.curricula.publish(id, actorId);
   }
 
+  @Post('unpublish')
+  @ApiOperation({ summary: 'Return an unused published version to draft' })
+  unpublish(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('id') actorId: string) {
+    return this.curricula.unpublish(id, actorId);
+  }
+
   @Post('archive')
   archive(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('id') actorId: string) {
     return this.curricula.archive(id, actorId);

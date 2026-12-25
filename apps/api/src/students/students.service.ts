@@ -16,6 +16,7 @@ import {
   UpdateTransferDto,
   UpsertMedicalDto,
 } from './dto/student.dto';
+import { unseat } from '../academics/class.util';
 import { StudentStandingService, type StandingInfo } from './student-standing.service';
 
 @Injectable()
@@ -182,7 +183,6 @@ export class StudentsService {
         ...(programChanged && { curriculumId: null }),
         ...(leftBatch && {
           batchId: null,
-          sectionId: null,
           movements: {
             create: {
               type: 'BATCH' as const,
@@ -207,18 +207,13 @@ export class StudentsService {
         currentGpa: dto.currentGpa,
       },
     });
+    if (leftBatch) {
+      await this.prisma.$transaction((tx) => unseat(tx, [id], actorId ?? '', { reason: 'Program changed' }));
+    }
     await this.audit.record({ userId: actorId, action: 'student.profile.update', entityType: 'StudentProfile', entityId: id });
     // A new program means different fees: unpaid ones for registered semesters are issued again.
     const billing = programChanged ? await this.finance.onProgramChange(id, actorId).catch(() => null) : null;
     return billing && (billing.cancelled || billing.needsReview) ? { ...updated, billing } : updated;
-  }
-
-  private async nextStudentId(): Promise<string> {
-    const year = new Date().getFullYear();
-    const count = await this.prisma.studentProfile.count({
-      where: { studentId: { startsWith: `STU-${year}-` } },
-    });
-    return `STU-${year}-${String(count + 1).padStart(4, '0')}`;
   }
 
   // ----------------------------------------------------------------- Guardians
